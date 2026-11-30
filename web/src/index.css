@@ -1,0 +1,157 @@
+@import "tailwindcss";
+
+/* Design tokens. Dark, quiet surfaces (after sceneai.art); one teal accent; clinical status colours. */
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Graphite neutrals: everything that is "the EHR" */
+  --color-bg: #0c0d10;
+  --color-panel: #121318;
+  --color-card: #17181e;
+  --color-raised: #1e1f26;
+  --color-hover: #24262e;
+  --color-line: #25272f;
+  --color-line-strong: #343641;
+  --color-fg: #eceef3;
+  --color-fg-2: #c8cbd4;
+  --color-muted: #9a9daa;
+  --color-subtle: #8a8d99;
+
+  /* ProtocolIQ brand: used ONLY for the plugin and for "verified source" */
+  --color-accent: #6ea8ff;
+  --color-accent-strong: #3d86ff;
+  --color-accent-ink: #061733;
+
+  /* Clinical status: safe / attention / risk. Nothing else is green, amber or red. */
+  --color-ok: #3ecf8e;
+  --color-warn: #f2b544;
+  --color-risk: #f26b6b;
+  --color-info: #9a9daa;
+
+  --radius-card: 16px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 35%, transparent);
+}
+
+/* Visible focus for keyboard users only */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+mark {
+  background: color-mix(in oklab, var(--color-accent) 28%, transparent);
+  color: var(--color-fg);
+  border-radius: 4px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 45%, transparent);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: -400px 0;
+  }
+  to {
+    background-position: 400px 0;
+  }
+}
+
+.rise {
+  animation: rise 420ms var(--ease-out) both;
+}
+.fade {
+  animation: fade 220ms ease-out both;
+}
+.slide-in {
+  animation: slide-in 280ms var(--ease-out) both;
+}
+.sheet-up {
+  animation: sheet-up 300ms var(--ease-out) both;
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-raised) 0px, var(--color-hover) 120px, var(--color-raised) 240px);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

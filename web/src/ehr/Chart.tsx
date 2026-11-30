@@ -1,0 +1,473 @@
+// The patient chart of the demo EHR ("Cedar EHR"). Neutral chrome; ProtocolIQ appears only where the
+// plugin acts: the CDS card while ordering, and the "ProtocolIQ" buttons on CT orders.
+import { Activity, AlertTriangle, ClipboardList, ImageOff, Images, Pill, Plus, Sparkles, Stethoscope, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, type Brief, type CdsCard, type DicomStudy, type LabPoint, type PatientResponse } from "../api";
+import { daysSince, egfrTone, fmtAge, fmtDate, initials, type Tone } from "../format";
+import { Badge, Button, Card, Label, Skeleton, cx } from "../ui";
+
+export type ChartTab = "summary" | "results" | "imaging" | "orders";
+const TEXT: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", risk: "text-risk", info: "text-fg", neutral: "text-fg", accent: "text-accent" };
+
+const clean = (s: string) => s.replace(/\s*\((disorder|finding|substance|procedure|situation)\)/, "");
+
+/* ================================================================ banner */
+
+export function Banner({ data }: { data: PatientResponse }) {
+  const p = data.patient;
+  const age = p.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 3.15576e10) : null;
+  const egfrDays = daysSince(p.egfr?.date);
+  const contrastAllergy = p.allergies.find((a) => a.is_iodinated_contrast);
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line bg-panel px-5 py-4 sm:px-6">
+      <div className="flex min-w-0 items-center gap-3.5">
+        <div className="grid size-11 shrink-0 place-items-center rounded-full bg-raised text-[14px] font-semibold text-fg-2 ring-1 ring-line-strong">
+          {initials(p.display_name || p.name)}
+        </div>
+        <div className="min-w-0">
+          <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{p.display_name || p.name}</h1>
+          <div className="text-[12.5px] text-muted">
+            {age != null ? `${age} y` : "age ?"} · {p.sex ?? "sex ?"} · DOB {p.birth_date ?? "?"} · <span className="num text-subtle">MRN {p.patient_id.slice(0, 8)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={contrastAllergy ? "risk" : p.allergies.length ? "neutral" : "neutral"}>
+          {contrastAllergy ? <><AlertTriangle className="size-3" /> Contrast allergy</> : `Allergies: ${p.allergies.length || "none"}`}
+        </Badge>
+        <Badge tone={egfrTone(p.egfr)}>
+          eGFR {p.egfr ? <span className="num">{p.egfr.value.toFixed(0)}</span> : "—"}
+          {p.egfr && <span className="opacity-75">· {fmtAge(egfrDays)}</span>}
+        </Badge>
+        {p.on_metformin && <Badge tone="warn">Metformin</Badge>}
+        {p.on_dialysis && <Badge tone="risk">Dialysis</Badge>}
+        {p.has_acute_kidney_injury && <Badge tone="risk">AKI</Badge>}
+      </div>
+    </div>
+  );
+}
+
+/* ================================================================ small charts */
+
+function LineChart({ points, unit, bands }: { points: LabPoint[]; unit: string; bands?: { at: number; label: string; tone: Tone }[] }) {
+  if (points.length < 2) return <p className="text-[13px] text-muted">{points.length ? "Only one result on record." : "No results on record."}</p>;
+  const w = 560, h = 160, pad = { l: 34, r: 12, t: 12, b: 22 };
+  const xs = points.map((p) => new Date(p.date).getTime());
+  const ys = points.map((p) => p.value);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const y0 = Math.min(0, ...ys), y1 = Math.max(...ys, ...(bands ?? []).map((b) => b.at)) * 1.1;
+  const X = (t: number) => pad.l + ((t - x0) / Math.max(1, x1 - x0)) * (w - pad.l - pad.r);
+  const Y = (v: number) => h - pad.b - ((v - y0) / Math.max(1e-6, y1 - y0)) * (h - pad.t - pad.b);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)},${Y(p.value).toFixed(1)}`).join("");
+  const stroke = { ok: "#3ecf8e", warn: "#f2b544", risk: "#f26b6b", neutral: "#9a9daa", info: "#9a9daa", accent: "#6ea8ff" };
+  const last = points.at(-1)!;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label={`${points.length} results from ${points[0].date} to ${last.date}; latest ${last.value} ${unit}`}>
+      {bands?.map((b) => (
+        <g key={b.at}>
+          <line x1={pad.l} x2={w - pad.r} y1={Y(b.at)} y2={Y(b.at)} stroke={stroke[b.tone]} strokeOpacity=".5" strokeDasharray="4 4" />
+          <text x={w - pad.r} y={Y(b.at) - 4} textAnchor="end" fontSize="10" fill={stroke[b.tone]}>{b.label}</text>
+        </g>
+      ))}
+      <line x1={pad.l} x2={w - pad.r} y1={h - pad.b} y2={h - pad.b} stroke="#343641" />
+      <text x={pad.l - 6} y={Y(y1 / 1.1)} textAnchor="end" fontSize="10" fill="#8a8d99">{Math.round(y1 / 1.1)}</text>
+      <text x={pad.l - 6} y={h - pad.b} textAnchor="end" fontSize="10" fill="#8a8d99">{Math.round(y0)}</text>
+      <text x={pad.l} y={h - 6} fontSize="10" fill="#8a8d99">{points[0].date.slice(0, 7)}</text>
+      <text x={w - pad.r} y={h - 6} textAnchor="end" fontSize="10" fill="#8a8d99">{last.date.slice(0, 7)}</text>
+      <path d={d} fill="none" stroke="#c8cbd4" strokeWidth="1.6" />
+      {points.map((p, i) => <circle key={i} cx={X(xs[i])} cy={Y(p.value)} r={i === points.length - 1 ? 3.5 : 2} fill={i === points.length - 1 ? "#eceef3" : "#9a9daa"} />)}
+    </svg>
+  );
+}
+
+/* ================================================================ imaging */
+
+export function PriorImages({ pid, max = 10 }: { pid: string; max?: number }) {
+  const [studies, setStudies] = useState<DicomStudy[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.studies(pid).then((s) => live && setStudies(s)).catch(() => live && setStudies([]));
+    return () => { live = false; };
+  }, [pid]);
+  if (!studies) return <div className="flex gap-2"><Skeleton className="size-24" /><Skeleton className="size-24" /><Skeleton className="size-24" /></div>;
+  const thumbs = studies.flatMap((s) => s.series.filter((x) => x.thumb).map((x) => ({ s, x })));
+  if (!thumbs.length) return <p className="flex items-center gap-2 text-[13px] text-muted"><ImageOff className="size-4" /> No DICOM images for this patient on the SIIM server.</p>;
+  return (
+    <div className="scroll-thin flex gap-3 overflow-x-auto pb-1">
+      {thumbs.slice(0, max).map(({ s, x }) => (
+        <figure key={x.uid} className="w-28 shrink-0">
+          <img src={`/api/dicom/thumb?study=${x.thumb!.study}&series=${x.thumb!.series}&instance=${x.thumb!.instance}`}
+            alt={`${x.modality ?? ""} ${x.description ?? s.description ?? ""}`} loading="lazy"
+            className="aspect-square w-28 rounded-lg border border-line bg-black object-cover" />
+          <figcaption className="mt-1 truncate text-[11.5px] text-muted"><span className="num text-fg-2">{x.modality}</span> {x.description ?? s.description ?? ""}</figcaption>
+          {s.date && <div className="num text-[10.5px] text-subtle">{s.date.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</div>}
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+/* ================================================================ tabs */
+
+function Panel({ title, icon, children, action }: { title: string; icon: ReactNode; children: ReactNode; action?: ReactNode }) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+        <span className="text-subtle">{icon}</span>
+        <h3 className="text-[13px] font-semibold tracking-tight">{title}</h3>
+        <span className="ml-auto">{action}</span>
+      </div>
+      <div className="p-4">{children}</div>
+    </Card>
+  );
+}
+
+function OrderStatus({ b }: { b: Brief }) {
+  return b.status === "approved" ? <Badge tone="ok" dot>Protocoled</Badge> : <Badge tone="warn" dot>Awaiting protocol</Badge>;
+}
+
+function Summary({ data, labs, orders, onOpenOrder, onTab }: {
+  data: PatientResponse; labs: { egfr: LabPoint[]; creatinine: LabPoint[] } | null; orders: Brief[];
+  onOpenOrder: (oid: string) => void; onTab: (t: ChartTab) => void;
+}) {
+  const p = data.patient;
+  const problems = useMemo(() => {
+    const seen = new Set<string>();
+    return [...p.conditions]
+      .filter((c) => /\(disorder\)/.test(c.display) || !/\((finding|situation)\)/.test(c.display))
+      .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
+      .filter((c) => { const k = clean(c.display); if (seen.has(k)) return false; seen.add(k); return true; })
+      .slice(0, 10);
+  }, [p.conditions]);
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="Open CT orders" icon={<ClipboardList className="size-4" />} action={<button onClick={() => onTab("orders")} className="cursor-pointer text-[12px] text-muted hover:text-fg">All orders</button>}>
+        {orders.length ? (
+          <ul className="divide-y divide-line">
+            {orders.map((b) => (
+              <li key={b.order.order_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13.5px] font-medium">{b.order.text}</div>
+                  <div className="truncate text-[12px] text-muted">{b.order.reason}</div>
+                </div>
+                <OrderStatus b={b} />
+                <ProtocolIQButton onClick={() => onOpenOrder(b.order.order_id)} />
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-[13px] text-muted">No CT orders.</p>}
+      </Panel>
+      <Panel title="Kidney function" icon={<Activity className="size-4" />} action={<button onClick={() => onTab("results")} className="cursor-pointer text-[12px] text-muted hover:text-fg">Results</button>}>
+        <div className="flex items-baseline gap-6">
+          <div>
+            <Label>Latest eGFR</Label>
+            <div className={cx("num text-[26px] font-semibold leading-tight", TEXT[egfrTone(p.egfr)])}>{p.egfr ? p.egfr.value.toFixed(0) : "—"}</div>
+            <div className="text-[12px] text-muted">{p.egfr ? `${fmtDate(p.egfr.date)} · ${fmtAge(daysSince(p.egfr.date))}` : "none on record"}</div>
+          </div>
+          <div>
+            <Label>Creatinine</Label>
+            <div className="num text-[26px] font-semibold leading-tight">{p.creatinine ? p.creatinine.value.toFixed(2) : "—"}</div>
+            <div className="text-[12px] text-muted">{p.creatinine ? `${p.creatinine.unit ?? "mg/dL"} · ${fmtDate(p.creatinine.date)}` : ""}</div>
+          </div>
+        </div>
+        <div className="mt-3">{labs ? <LineChart points={labs.egfr} unit="mL/min" bands={[{ at: 45, label: "45", tone: "warn" }, { at: 30, label: "30", tone: "risk" }]} /> : <Skeleton className="h-28" />}</div>
+      </Panel>
+      <Panel title="Problems" icon={<Stethoscope className="size-4" />}>
+        {problems.length ? (
+          <ul className="space-y-1.5">{problems.map((c) => (
+            <li key={c.display} className="flex items-baseline justify-between gap-3 text-[13.5px]">
+              <span className="text-fg-2">{clean(c.display)}</span><span className="num shrink-0 text-[11.5px] text-subtle">{c.date ?? ""}</span>
+            </li>
+          ))}</ul>
+        ) : <p className="text-[13px] text-muted">None recorded.</p>}
+      </Panel>
+      <Panel title="Medications & allergies" icon={<Pill className="size-4" />}>
+        <Label>Allergies</Label>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {p.allergies.length ? p.allergies.map((a) => (
+            <Badge key={a.substance} tone={a.is_iodinated_contrast ? "risk" : "neutral"}>
+              {clean(a.substance)}{a.reaction_severity ? ` · ${a.reaction_severity}` : ""}
+            </Badge>
+          )) : <span className="text-[13px] text-muted">None recorded</span>}
+        </div>
+        <Label className="mt-4">Active medications</Label>
+        <ul className="mt-1.5 space-y-1 text-[13px] text-fg-2">
+          {p.medications.slice(0, 8).map((m) => <li key={m.display} className="truncate">{m.display}</li>)}
+          {!p.medications.length && <li className="text-muted">None active</li>}
+        </ul>
+      </Panel>
+      <div className="xl:col-span-2">
+        <Panel title="Recent imaging" icon={<Images className="size-4" />} action={<button onClick={() => onTab("imaging")} className="cursor-pointer text-[12px] text-muted hover:text-fg">Imaging</button>}>
+          <PriorImages pid={p.patient_id} max={6} />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function Results({ labs }: { labs: { egfr: LabPoint[]; creatinine: LabPoint[] } | null }) {
+  if (!labs) return <Skeleton className="h-64" />;
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="eGFR (mL/min/1.73m²)" icon={<Activity className="size-4" />}>
+        <LineChart points={labs.egfr} unit="mL/min" bands={[{ at: 45, label: "45", tone: "warn" }, { at: 30, label: "30 · contrast risk", tone: "risk" }]} />
+      </Panel>
+      <Panel title="Creatinine (mg/dL)" icon={<Activity className="size-4" />}>
+        <LineChart points={labs.creatinine} unit="mg/dL" />
+      </Panel>
+      <div className="xl:col-span-2">
+        <Panel title="All kidney results" icon={<ClipboardList className="size-4" />}>
+          <div className="scroll-thin max-h-72 overflow-y-auto">
+            <table className="w-full text-[13px]">
+              <thead><tr className="text-left text-subtle"><th className="pb-2 font-medium">Date</th><th className="pb-2 font-medium">Test</th><th className="pb-2 text-right font-medium">Value</th></tr></thead>
+              <tbody>
+                {[...labs.egfr.map((x) => ({ ...x, t: "eGFR" })), ...labs.creatinine.map((x) => ({ ...x, t: "Creatinine" }))]
+                  .sort((a, b) => b.date.localeCompare(a.date))
+                  .map((r, i) => (
+                    <tr key={i} className="border-t border-line">
+                      <td className="num py-1.5 text-muted">{r.date}</td><td className="py-1.5">{r.t}</td>
+                      <td className={cx("num py-1.5 text-right", r.t === "eGFR" && TEXT[egfrTone({ value: r.value })])}>{r.value}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function Imaging({ data }: { data: PatientResponse }) {
+  const p = data.patient;
+  return (
+    <div className="space-y-4">
+      <Panel title="DICOM images (SIIM DICOMweb)" icon={<Images className="size-4" />}><PriorImages pid={p.patient_id} max={16} /></Panel>
+      <Panel title="Imaging history (FHIR ImagingStudy)" icon={<ClipboardList className="size-4" />}>
+        {p.prior_imaging.length ? (
+          <ul className="divide-y divide-line text-[13px]">
+            {p.prior_imaging.map((s, i) => (
+              <li key={i} className="flex items-baseline gap-3 py-2">
+                <span className="num w-24 shrink-0 text-subtle">{s.date}</span>
+                <span className="num w-10 shrink-0 text-muted">{s.modality}</span>
+                <span className="text-fg-2">{clean(s.description)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-[13px] text-muted">No prior imaging on record.</p>}
+      </Panel>
+    </div>
+  );
+}
+
+/* ================================================================ orders + composer */
+
+export function ProtocolIQButton({ onClick, label = "ProtocolIQ" }: { onClick: () => void; label?: string }) {
+  return (
+    <button onClick={onClick}
+      className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-accent/10 px-3 text-[12.5px] font-medium text-accent ring-1 ring-inset ring-accent/35 transition-colors hover:bg-accent/20">
+      <Sparkles className="size-3.5" aria-hidden /> {label}
+    </button>
+  );
+}
+
+const CT_CATALOG = [
+  "CT head without IV contrast", "CTA head and neck with IV contrast", "CT neck with IV contrast",
+  "CT chest without IV contrast", "CT chest with IV contrast", "CTA chest (pulmonary embolism) with IV contrast",
+  "CT chest abdomen and pelvis with IV contrast", "CT abdomen and pelvis with IV contrast", "CT abdomen and pelvis without IV contrast",
+  "CT abdomen with IV contrast multiphase", "CTA abdomen and pelvis with IV contrast", "CT abdomen and pelvis without and with IV contrast",
+];
+
+function md(text: string): ReactNode {
+  // tiny renderer for CDS card detail: **bold**, _italic_, "- " bullets
+  const inline = (s: string) => s.split(/(\*\*[^*]+\*\*|_[^_]+_)/g).map((part, i) =>
+    part.startsWith("**") ? <strong key={i} className="font-semibold text-fg">{part.slice(2, -2)}</strong>
+      : part.startsWith("_") && part.endsWith("_") ? <em key={i} className="not-italic text-subtle">{part.slice(1, -1)}</em> : part);
+  return text.split("\n").map((l, i) => l.startsWith("- ")
+    ? <li key={i} className="ml-4 list-disc">{inline(l.slice(2))}</li>
+    : <p key={i}>{inline(l)}</p>);
+}
+
+function CdsCardView({ card, onApply }: { card: CdsCard; onApply: (exam: string) => void }) {
+  const stripe = card.indicator === "critical" ? "bg-risk" : card.indicator === "warning" ? "bg-warn" : "bg-line-strong";
+  const [more, setMore] = useState(false);
+  return (
+    <div className="fade relative overflow-hidden rounded-xl border border-accent/35 bg-accent/[0.04]">
+      <span className={cx("absolute inset-y-0 left-0 w-1", stripe)} aria-hidden />
+      <div className="py-3 pl-5 pr-4">
+        <div className="flex items-center gap-2 text-[11.5px] text-accent">
+          <Sparkles className="size-3.5" aria-hidden /> ProtocolIQ · CDS Hooks <span className="text-subtle">order-select</span>
+        </div>
+        <p className="mt-1 text-[14px] font-medium leading-snug">{card.summary}</p>
+        {more && <div className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-fg-2">{md(card.detail)}</div>}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {card.suggestions?.map((s) => {
+            const exam = s.actions[0]?.resource?.code?.text;
+            return exam ? <Button key={s.uuid} size="sm" variant="outline" onClick={() => onApply(exam)}>{s.label}</Button> : null;
+          })}
+          <button onClick={() => setMore((v) => !v)} className="cursor-pointer text-[12px] text-muted hover:text-fg">{more ? "Less" : "Details"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void; onSigned: (b: Brief) => void }) {
+  const [exam, setExam] = useState("");
+  const [reason, setReason] = useState("");
+  const [cards, setCards] = useState<CdsCard[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const isCt = /^\s*ct[a-z]?\b/i.test(exam);
+
+  useEffect(() => {
+    clearTimeout(timer.current);
+    setCards(null);
+    if (!isCt || reason.trim().length < 8) return;
+    timer.current = setTimeout(() => {
+      setChecking(true);
+      api.cdsOrderSelect(pid, exam, reason).then((r) => setCards(r.cards)).catch(() => setCards([])).finally(() => setChecking(false));
+    }, 650);
+  }, [exam, reason, pid, isCt]);
+
+  const sign = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const b = await api.createOrder({ patient_id: pid, text: exam.trim(), reason: reason.trim() || undefined });
+      onSigned(b);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="fade overflow-hidden">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+        <h3 className="text-[13px] font-semibold">New imaging order</h3>
+        <button onClick={onClose} aria-label="Close order" className="grid size-7 cursor-pointer place-items-center rounded-full text-muted hover:bg-white/5 hover:text-fg"><X className="size-4" /></button>
+      </div>
+      <div className="grid gap-4 p-4 lg:grid-cols-2">
+        <div className="space-y-3">
+          <label className="block">
+            <Label>Exam</Label>
+            <input list="ct-catalog" value={exam} onChange={(e) => setExam(e.target.value)} placeholder="Start typing, e.g. CT abdomen and pelvis…"
+              className="mt-1.5 h-10 w-full rounded-lg border border-line bg-white/[0.02] px-3 text-[14px] placeholder:text-subtle focus:border-line-strong focus:outline-none" />
+            <datalist id="ct-catalog">{CT_CATALOG.map((x) => <option key={x} value={x} />)}</datalist>
+          </label>
+          <label className="block">
+            <Label>Reason for exam</Label>
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Clinical question and relevant history"
+              className="mt-1.5 w-full resize-none rounded-lg border border-line bg-white/[0.02] px-3 py-2.5 text-[14px] placeholder:text-subtle focus:border-line-strong focus:outline-none" />
+          </label>
+          {exam && !isCt && <p className="text-[12.5px] text-muted">ProtocolIQ protocols CT only; other modalities are ordered without it.</p>}
+          {err && <p className="text-[12.5px] text-risk">{err}</p>}
+          <div className="flex items-center gap-2">
+            <Button variant="outline" className="bg-white text-[#0c0d10] hover:bg-white/90" onClick={sign} loading={busy} disabled={!isCt || !reason.trim()}>Sign order</Button>
+            <span className="text-[12px] text-subtle">Signing writes a ServiceRequest to FHIR and sends it for protocoling.</span>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <Label>Decision support</Label>
+          {checking && <p className="flex items-center gap-2 text-[12.5px] text-muted"><span className="size-1.5 animate-pulse rounded-full bg-accent" /> Asking ProtocolIQ…</p>}
+          {!checking && cards === null && <p className="text-[12.5px] text-subtle">Advice appears here once you enter a CT exam and a reason.</p>}
+          {!checking && cards?.length === 0 && <p className="text-[12.5px] text-subtle">No advice for this order.</p>}
+          {cards?.map((c) => <CdsCardView key={c.uuid} card={c} onApply={(x) => setExam(x)} />)}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: Brief[]; onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void }) {
+  const [composing, setComposing] = useState(false);
+  return (
+    <div className="space-y-4">
+      {composing ? (
+        <Composer pid={pid} onClose={() => setComposing(false)} onSigned={(b) => { setComposing(false); onSigned(b); }} />
+      ) : (
+        <Button variant="outline" onClick={() => setComposing(true)} icon={<Plus className="size-4" />}>New imaging order</Button>
+      )}
+      <Card className="overflow-hidden">
+        <table className="w-full text-[13px]">
+          <thead className="border-b border-line text-left text-subtle">
+            <tr><th className="px-4 py-2.5 font-medium">Exam</th><th className="hidden px-2 py-2.5 font-medium md:table-cell">Reason</th><th className="px-2 py-2.5 font-medium">Status</th><th className="px-4 py-2.5" /></tr>
+          </thead>
+          <tbody>
+            {orders.map((b) => (
+              <tr key={b.order.order_id} className="border-b border-line last:border-b-0">
+                <td className="px-4 py-3 align-top">
+                  <div className="font-medium">{b.order.text}</div>
+                  <div className="num text-[11.5px] text-subtle">{b.order.authored ?? ""} {b.approval?.fhir.service_request ? `· ${b.approval.fhir.service_request}` : ""}</div>
+                </td>
+                <td className="hidden max-w-[320px] px-2 py-3 align-top text-muted md:table-cell">{b.order.reason}</td>
+                <td className="px-2 py-3 align-top"><OrderStatus b={b} /></td>
+                <td className="px-4 py-3 text-right align-top"><ProtocolIQButton onClick={() => onOpenOrder(b.order.order_id)} /></td>
+              </tr>
+            ))}
+            {!orders.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-muted">No orders yet.</td></tr>}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
+
+/* ================================================================ chart */
+
+export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned }: {
+  pid: string; tab: ChartTab; onTab: (t: ChartTab) => void; orders: Brief[];
+  onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void;
+}) {
+  const [data, setData] = useState<PatientResponse | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [labs, setLabs] = useState<{ egfr: LabPoint[]; creatinine: LabPoint[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    setData(null); setErr(null); setLabs(null);
+    api.patient(pid).then((d) => live && setData(d)).catch((e) => live && setErr(e.message));
+    api.labs(pid).then((l) => live && setLabs(l)).catch(() => live && setLabs({ egfr: [], creatinine: [] }));
+    return () => { live = false; };
+  }, [pid]);
+
+  if (err) return <div className="p-6 text-[14px] text-risk">Could not read this patient's record: {err}</div>;
+  if (!data) return <div className="space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-64" /></div>;
+
+  const pending = orders.filter((o) => o.status === "pending").length;
+  const tabs: [ChartTab, string, number?][] = [["summary", "Summary"], ["results", "Results"], ["imaging", "Imaging"], ["orders", "Orders", pending]];
+  return (
+    <div>
+      <Banner data={data} />
+      <div className="flex gap-1 border-b border-line bg-panel px-4 sm:px-5" role="tablist">
+        {tabs.map(([k, label, n]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => onTab(k)}
+            className={cx("relative cursor-pointer px-3 py-2.5 text-[13px] font-medium transition-colors", tab === k ? "text-fg" : "text-muted hover:text-fg")}>
+            {label}{n ? <span className="num ml-1.5 rounded-full bg-warn/15 px-1.5 text-[11px] text-warn">{n}</span> : null}
+            {tab === k && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" aria-hidden />}
+          </button>
+        ))}
+      </div>
+      <div className="p-4 sm:p-6">
+        {tab === "summary" && <Summary data={data} labs={labs} orders={orders} onOpenOrder={onOpenOrder} onTab={onTab} />}
+        {tab === "results" && <Results labs={labs} />}
+        {tab === "imaging" && <Imaging data={data} />}
+        {tab === "orders" && <Orders pid={pid} orders={orders} onOpenOrder={onOpenOrder} onSigned={onSigned} />}
+      </div>
+    </div>
+  );
+}
+
+export function usePatientContrast(pid: string | null) {
+  const [d, setD] = useState<PatientResponse | null>(null);
+  useEffect(() => {
+    if (!pid) return;
+    let live = true;
+    api.patient(pid).then((x) => live && setD(x)).catch(() => {});
+    return () => { live = false; };
+  }, [pid]);
+  return d;
+}

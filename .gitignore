@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Source documents and the built index stay out of the repo (ACR / UW redistribution terms).
+corpus/
+data/
+web/node_modules/
+web/dist/

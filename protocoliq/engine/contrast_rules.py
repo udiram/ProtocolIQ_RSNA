@@ -1,0 +1,131 @@
+"""Deterministic contrast rules, cited to the ACR Manual on Contrast Media (2026).
+
+The language model never decides contrast. Every rule hit carries the verbatim
+manual sentence it rests on (kb.contrast_manual). The one exception is the eGFR
+recency check, which is local policy and is labelled as such.
+
+!! A clinician on the team should still review the wording before the demo. !!
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+from protocoliq.kb.contrast_manual import DOC as MANUAL, load_rule_passages, passage_id
+from protocoliq.models import ContrastAgent, ContrastDecision, ContrastDecisionKind, PatientSummary, RuleHit
+
+EGFR_PROPHYLAXIS = 30.0  # manual: prophylaxis recommended below 30 (not on chronic dialysis)
+EGFR_CONSIDER = 45.0  # manual: 30-45 -> consider prophylaxis only in high-risk circumstances
+EGFR_MAX_AGE_DAYS = 30  # local policy, not ACR
+
+OTHER_ALLERGY_TERMS = ("shellfish", "seafood", "fish", "iodine", "povidone", "betadine")
+
+_ORDER: list[ContrastDecisionKind] = ["not_needed", "ok", "precautions", "needs_data", "high_risk"]
+
+
+CT_RE = re.compile(r"^\s*ct[a-z]?\b", re.I)  # CT, CTA, CTU (urography), CTV, CTC
+
+
+def is_ct(exam: str | None) -> bool:
+    """ACR/order wording for a CT exam: 'CT ...' or 'CTA ...' (PET/CT is not in scope)."""
+    return bool(CT_RE.match(exam or ""))
+
+
+def contrast_agent_for(exam: str | None) -> ContrastAgent:
+    """Whether a CT exam uses IV iodinated contrast, from its ACR/order wording."""
+    t = (exam or "").lower()
+    if not is_ct(t):
+        return "none"
+    if "without and with" in t or "with and without" in t:
+        return "iodinated"
+    if "without" in t or "non-contrast" in t or "noncontrast" in t:
+        return "none"
+    if re.search(r"\bwith (iv )?contrast|\bcontrast\b|^\s*cta\b|angiograph", t):
+        return "iodinated"
+    return "none"
+
+
+def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", today: dt.date | None = None) -> ContrastDecision:
+    """Rules for IV iodinated contrast (CT). agent="none" -> the exam uses no IV contrast."""
+    today = today or dt.date.today()
+    passages, quotes, _missing = load_rule_passages()
+    hits: list[RuleHit] = []
+    decision: ContrastDecisionKind = "ok"
+
+    def hit(kind: ContrastDecisionKind, rule_id: str, msg: str, key: str, sev: str) -> None:
+        nonlocal decision
+        if _ORDER.index(kind) > _ORDER.index(decision):
+            decision = kind
+        ckey = f"acr_contrast:{key}" if not key.startswith("policy:") else key
+        pid = passage_id(key) if ckey in quotes else None
+        page = passages[pid].page if pid else None
+        hits.append(RuleHit(
+            rule_id=rule_id, message=msg, citation_key=ckey, severity=sev,  # type: ignore[arg-type]
+            citation_id=pid, quote=quotes.get(ckey),
+            source=f"{MANUAL}, p.{page}" if page else ("Local policy" if key.startswith("policy:") else None),
+        ))
+
+    if agent == "none":
+        return ContrastDecision(agent="none", decision="not_needed", hits=[])
+
+    egfr = p.egfr.value if p.egfr else None
+    stale_days = (today - p.egfr.date).days if p.egfr and p.egfr.date else None
+
+    # ---- allergies -----------------------------------------------------------------------
+    for a in p.allergies:
+        if a.is_iodinated_contrast:
+            if (a.reaction_severity or "").lower() == "severe":
+                hit("high_risk", "PRIOR_SEVERE_REACTION",
+                    f"Prior severe reaction to {a.substance}: a relative contraindication to iodinated contrast. "
+                    "Prefer a non-contrast CT; if contrast is necessary, consider premedication.", "severe_reaction", "stop")
+            else:
+                hit("precautions", "PRIOR_REACTION",
+                    f"Prior {a.reaction_severity or 'unknown-severity'} reaction to {a.substance}: "
+                    "premedication may be considered.", "premedication", "caution")
+        elif a.is_gadolinium_contrast:
+            hit("ok", "OTHER_CLASS_REACTION",
+                f"Reaction to {a.substance} (gadolinium, another contrast class) does not call for premedication.",
+                "not_premedicate_other_allergies", "info")
+        elif any(t in a.substance.lower() for t in OTHER_ALLERGY_TERMS):
+            hit("ok", "SHELLFISH_NOT_RISK",
+                f"{a.substance} allergy is not a significant risk factor for iodinated contrast; no premedication.",
+                "shellfish", "info")
+
+    # ---- iodinated: kidney function ---------------------------------------------------------
+    if p.on_dialysis:
+        hit("precautions", "DIALYSIS",
+            "On dialysis: prophylaxis only if there is residual renal function; none for anuric patients.",
+            "prophylaxis_recommended", "caution")
+    elif p.has_acute_kidney_injury:
+        hit("high_risk", "AKI",
+            "Pre-existing AKI: prophylaxis is recommended. Consider a non-contrast CT if it answers the question.",
+            "prophylaxis_recommended", "stop")
+    elif egfr is None:
+        hit("needs_data", "EGFR_MISSING", "No eGFR on record: get renal function before IV iodinated contrast.",
+            "policy:egfr_missing", "caution")
+    elif egfr < EGFR_PROPHYLAXIS:
+        hit("high_risk", "EGFR_LT_30",
+            f"eGFR {egfr:.0f} (<30, not on dialysis): prophylaxis is recommended. "
+            "Consider a non-contrast CT if it answers the question.", "prophylaxis_recommended", "stop")
+    elif egfr <= EGFR_CONSIDER:
+        hit("ok", "EGFR_30_45",
+            f"eGFR {egfr:.0f} (30–45): prophylaxis only if high-risk circumstances (ICU, recent AKI).",
+            "prophylaxis_30_45", "info")
+    else:
+        hit("ok", "EGFR_STABLE", f"eGFR {egfr:.0f}: no prophylaxis needed.", "prophylaxis_not_recommended", "info")
+
+    if egfr is not None and stale_days is not None and stale_days > EGFR_MAX_AGE_DAYS:
+        hit("needs_data", "EGFR_STALE",
+            f"Latest eGFR is {stale_days} days old ({p.egfr.date.isoformat()}); "
+            f"local policy wants one within {EGFR_MAX_AGE_DAYS} days (emergent exams should not wait for it).", "policy:egfr_recency", "caution")
+
+    if p.on_metformin:
+        if p.has_acute_kidney_injury or (egfr is not None and egfr < EGFR_PROPHYLAXIS):
+            hit("precautions", "METFORMIN_HOLD",
+                "On metformin with AKI or eGFR <30: stop metformin at the time of contrast, withhold 48 h, "
+                "restart once renal function is normal.", "metformin_hold", "caution")
+        else:
+            hit("ok", "METFORMIN_CONTINUE", "On metformin: no added risk; no need to stop it.", "metformin_continue", "info")
+
+    return ContrastDecision(agent=agent, decision=decision, hits=hits)
