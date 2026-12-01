@@ -69,6 +69,8 @@ async def lifespan(_app):
         except Exception as e:  # noqa: BLE001 - key expired or server down: fall back to the saved snapshot
             print(f"seeding skipped: {e}")
         _load_in_background({o.patient_id for o in all_orders()})
+        from protocoliq import chat
+        chat.warm()
     threading.Thread(target=warm, daemon=True).start()
     yield
 
@@ -393,6 +395,16 @@ async def patient_labs(pid: str):
         raise HTTPException(502, str(e)) from e
 
 
+@app.get("/api/protocols")
+def protocols():
+    """Every UW protocol in the manual, for the protocol library."""
+    from protocoliq.engine.scan_program import cached
+    from protocoliq.kb.uw_manual import load_protocols
+
+    return [{"id": p.id, "name": p.name, "ge_numbers": p.ge_numbers, "first_page": p.first_page, "last_page": p.last_page,
+             "indications": p.clinical_instructions[:400], "program_ready": cached(p.id) is not None} for p in load_protocols()]
+
+
 @app.get("/api/protocols/{proto_id}/program")
 async def protocol_program(proto_id: str):
     """The protocol as a scanner program (scout, groups, timing, kV/mA, recons...), each value page-cited."""
@@ -590,6 +602,202 @@ async def dicom_thumb(study: str, series: str, instance: str):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+# ---------------------------------------------------------------- image viewer
+
+_UID = re.compile(r"[0-9.]{1,64}")
+
+
+def _check_uids(*uids: str) -> None:
+    if not all(_UID.fullmatch(u or "") for u in uids):
+        raise HTTPException(400, "bad uid")
+
+
+def _reports(pid: str) -> list[dict]:
+    out = []
+    try:
+        for r in fhir.search("DiagnosticReport", {"patient": pid, "_count": 100}, max_pages=2):
+            cats = [c.get("code") for cc in r.get("category", []) for c in cc.get("coding", [])]
+            text = (r.get("conclusion") or "").strip()
+            if "RAD" not in cats and not re.search(r"\b(CT|MRI?|PET|X-?ray|mammo|ultrasound|US)\b", text + str(r.get("code")), re.I):
+                continue
+            if not text or text.lower().startswith("to be filled out"):
+                continue
+            code = r.get("code", {})
+            title = code.get("text") or next((c.get("display") for c in code.get("coding", []) if c.get("display")), None)
+            out.append({"id": r["id"], "date": (r.get("effectiveDateTime") or r.get("issued") or "")[:10],
+                        "title": title if title and title != "Unknown" else "Report", "text": text,
+                        "category": "Pathology" if "SP" in cats else "Radiology"})
+    except FhirError:
+        pass
+    return sorted(out, key=lambda x: x["date"], reverse=True)
+
+
+@app.get("/api/imaging/{pid}")
+async def imaging_index(pid: str):
+    """All DICOM studies for a patient (SIIM DICOMweb), with the radiology report matched by date."""
+    from protocoliq import imaging
+
+    p = await run_in_threadpool(get_patient, pid)
+    name = (p.display_name or p.name).split()
+    studies = await run_in_threadpool(imaging.studies, f"{name[-1]}^{name[0]}*") if name else []
+    reports = await run_in_threadpool(_reports, pid)
+    words = lambda t: set(re.findall(r"[a-z]{3,}", (t or "").lower()))  # noqa: E731
+    for st in studies:
+        same_day = [r for r in reports if r["date"] == st["date"]]
+        st["reports"] = sorted(same_day, key=lambda r: -len(words(r["title"]) & (words(st["description"]) | {m.lower() for m in st["modalities"]})))
+    return {"studies": studies, "reports": reports}
+
+
+@app.get("/api/imaging/series/{study}/{series}")
+async def imaging_series(study: str, series: str):
+    from protocoliq import imaging
+
+    _check_uids(study, series)
+    try:
+        return await run_in_threadpool(imaging.series_meta, study, series)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Could not read this series: {e}") from e
+
+
+@app.get("/api/imaging/thumb/{study}/{series}")
+async def imaging_thumb(study: str, series: str):
+    from protocoliq import imaging
+
+    _check_uids(study, series)
+    try:
+        data = await run_in_threadpool(imaging.series_thumb, study, series)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"No thumbnail: {e}") from e
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/imaging/frame/{study}/{series}/{instance}/{frame}")
+async def imaging_frame(study: str, series: str, instance: str, frame: int, slope: float = 1.0, intercept: float = 0.0):
+    """Grayscale pixels in real units (raw little-endian int16/uint16; value = stored*scale + offset)."""
+    from protocoliq import imaging
+
+    _check_uids(study, series, instance)
+    try:
+        data, info = await run_in_threadpool(imaging.gray_frame, study, series, instance, frame, slope, intercept)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Could not read this image: {e}") from e
+    headers = {"Cache-Control": "private, max-age=86400", "Access-Control-Expose-Headers": "*",
+               **{f"X-{k.capitalize()}": str(v) for k, v in info.items()}}
+    return Response(data, media_type="application/octet-stream", headers=headers)
+
+
+@app.get("/api/imaging/color/{study}/{series}/{instance}/{frame}")
+async def imaging_color(study: str, series: str, instance: str, frame: int):
+    from protocoliq import imaging
+
+    _check_uids(study, series, instance)
+    try:
+        data = await run_in_threadpool(imaging.color_frame, study, series, instance, frame)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Could not read this image: {e}") from e
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ---------------------------------------------------------------- grounded chat (SSE over POST)
+
+
+class ChatTurn(BaseModel):
+    question: str
+    history: list[dict] = []
+
+
+def _chat_stream(work) -> StreamingResponse:
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue = asyncio.Queue()
+
+    def emit(ev: str, data: dict) -> None:
+        loop.call_soon_threadsafe(q.put_nowait, (ev, data))
+
+    def run() -> None:
+        try:
+            work(emit)
+        except Exception as e:  # noqa: BLE001
+            emit("error", {"message": str(e) or e.__class__.__name__})
+        finally:
+            emit("__end__", {})
+
+    loop.run_in_executor(None, run)
+
+    async def gen():
+        while True:
+            try:
+                ev, data = await asyncio.wait_for(q.get(), timeout=15)
+            except TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            if ev == "__end__":
+                break
+            yield _sse(ev, data)
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/docs")
+async def chat_docs(body: ChatTurn):
+    from protocoliq import chat
+
+    question = body.question.strip()[:2000]
+    if not question:
+        raise HTTPException(422, "Ask a question")
+
+    def work(emit):
+        context = " ".join(h.get("text", "") for h in body.history[-2:] if h.get("role") == "user")
+        passages = chat.retrieve(f"{question} {context}")
+        chat.answer(question, body.history, passages, chat.DOCS_SYSTEM, emit)
+
+    return _chat_stream(work)
+
+
+def _imaging_index_sync(pid: str, p: PatientSummary) -> dict | None:
+    from protocoliq import imaging
+
+    name = (p.display_name or p.name).split()
+    if not name:
+        return None
+    studies = imaging.studies(f"{name[-1]}^{name[0]}*")
+    reports = _reports(pid)
+    if not studies and not reports:
+        return None
+    return {"studies": studies, "reports": reports}
+
+
+@app.post("/api/chat/patient/{pid}")
+async def chat_patient(pid: str, body: ChatTurn):
+    from protocoliq import chat
+    from protocoliq.engine.recommend import load_cached
+
+    question = body.question.strip()[:2000]
+    if not question:
+        raise HTTPException(422, "Ask a question")
+    patient = await run_in_threadpool(get_patient, pid)
+
+    def work(emit):
+        emit("stage", {"label": "Reading the record"})
+        labs = _labs(pid) if pid not in _store["external_patients"] else {"egfr": [], "creatinine": []}
+        imaging_idx = _imaging_index_sync(pid, patient) if not pid.startswith("ext-") else None
+        orders = []
+        for o in all_orders():
+            if o.patient_id != pid:
+                continue
+            hit = load_cached(o, patient)
+            approval = _store["approvals"].get(o.order_id)
+            orders.append({"text": o.text, "reason": o.reason,
+                           "status": f"approved as {approval['exam']}" if approval else "awaiting protocol",
+                           "proposal": chat.proposal_text(json.loads(hit.recommendation.model_dump_json())) if hit else None})
+        sections = chat.patient_sections(patient, labs, imaging_idx, orders)
+        sections += chat.contrast_sections(patient)
+        hint = " ".join(o["text"] + " " + (o["reason"] or "") for o in orders)
+        sources = chat.retrieve(f"{question} {hint}", k_uw=3, k_acr=3, k_contrast=2)
+        chat.answer(question, body.history, sections + sources, chat.PATIENT_SYSTEM, emit)
+
+    return _chat_stream(work)
+
+
 # ---------------------------------------------------------------- evidence: the real PDF page, quote highlighted
 
 
@@ -599,6 +807,8 @@ def _pdf_target(pid: str) -> tuple[Path, int] | None:
     from protocoliq.kb import contrast_manual
     from protocoliq.kb.uw_manual import load_protocols
 
+    if pid.startswith("acrcmp:") and pid.split(":", 1)[1].isdigit():
+        return contrast_manual.PDF, int(pid.split(":", 1)[1])
     if pid.startswith("acrcm:"):
         a = contrast_manual.ANCHORS.get(pid.split(":", 1)[1])
         return (contrast_manual.PDF, a[0]) if a else None

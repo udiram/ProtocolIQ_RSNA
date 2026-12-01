@@ -1,0 +1,281 @@
+"""Imaging for the viewer: SIIM DICOMweb studies, series metadata and pixel data.
+
+Grayscale frames are sent as raw pixel values (after rescale slope/intercept) so the browser can
+window/level them like a native viewer. Colour frames (photos, OCT fundus, pathology) are sent as
+JPEG. Whole-slide pathology (SM) is shown as its lowest-resolution pyramid level, stitched.
+
+The SIIM API key never leaves the server.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from functools import lru_cache
+
+import httpx
+import numpy as np
+
+from protocoliq.config import FHIR_BASE_URL, SIIM_API_KEY
+
+DICOMWEB = FHIR_BASE_URL.rsplit("/fhir", 1)[0] + "/dicomweb"
+_http = httpx.Client(timeout=60, headers={"apikey": SIIM_API_KEY})
+JSON = {"Accept": "application/dicom+json"}
+RAW_LE = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1'}
+RAW_ANY = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=*'}
+UNCOMPRESSED = ("1.2.840.10008.1.2.1", "1.2.840.10008.1.2;", "1.2.840.10008.1.2\"", "1.2.840.10008.1.2.2")
+
+IMAGE_MODALITIES = {"CT", "MR", "PT", "CR", "DX", "MG", "US", "XA", "RF", "NM", "OP", "OPT", "SM", "XC", "IO", "PX", "ES", "OT"}
+MAX_GRAY = 1024  # longest side sent to the browser for grayscale
+MAX_COLOR = 1600
+
+
+def _v(d: dict, tag: str, i: int = 0):
+    vals = d.get(tag, {}).get("Value") or []
+    return vals[i] if len(vals) > i else None
+
+
+def _vals(d: dict, tag: str) -> list:
+    return d.get(tag, {}).get("Value") or []
+
+
+def _num(x, default=None):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+# ---------------------------------------------------------------- studies
+
+
+@lru_cache(maxsize=64)
+def studies(name_query: str) -> list[dict]:
+    r = _http.get(f"{DICOMWEB}/studies", params={"00100010": name_query, "limit": 50,
+                                                  "includefield": "00081030,00080061,00080020,00201206,00201208"}, headers=JSON)
+    if r.status_code >= 400:
+        return []
+    out = []
+    for s in r.json():
+        uid = _v(s, "0020000D")
+        sr = _http.get(f"{DICOMWEB}/studies/{uid}/series", params={"includefield": "0008103E,00201209,00200011"}, headers=JSON)
+        series = []
+        for se in (sr.json() if sr.status_code < 400 else []):
+            mod = _v(se, "00080060")
+            series.append({
+                "uid": _v(se, "0020000E"), "modality": mod, "description": _v(se, "0008103E"),
+                "number": _v(se, "00200011"), "count": _v(se, "00201209") or 0,
+                "image": mod in IMAGE_MODALITIES,
+            })
+        series.sort(key=lambda x: (not x["image"], x["number"] if isinstance(x["number"], int) else 999))
+        date = _v(s, "00080020") or ""
+        out.append({
+            "uid": uid,
+            "date": f"{date[:4]}-{date[4:6]}-{date[6:8]}" if len(date) == 8 else date,
+            "description": _v(s, "00081030"),
+            "modalities": _vals(s, "00080061"),
+            "instances": _v(s, "00201208"),
+            "series": series,
+        })
+    out.sort(key=lambda x: x["date"] or "", reverse=True)
+    return out
+
+
+# ---------------------------------------------------------------- series metadata
+
+
+@lru_cache(maxsize=128)
+def series_meta(study: str, series: str) -> dict:
+    r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/metadata", headers=JSON)
+    r.raise_for_status()
+    inst = r.json()
+    if not inst:
+        raise ValueError("empty series")
+    first = inst[0]
+    modality = _v(first, "00080060")
+
+    if modality == "SM":  # whole-slide: show the lowest-resolution level as one stitched image
+        def tiles(d):
+            W, H = _num(_v(d, "00480006"), 0) or 0, _num(_v(d, "00480007"), 0) or 0
+            tw, th = _num(_v(d, "00280011"), 1) or 1, _num(_v(d, "00280010"), 1) or 1
+            return int(-(-W // tw) * -(-H // th)), W
+        levels = [d for d in inst if _v(d, "00480006")]
+        ok = [d for d in levels if 0 < tiles(d)[0] <= 36]
+        lvl = max(ok, key=lambda d: tiles(d)[1]) if ok else min(levels or inst, key=lambda d: tiles(d)[1] or 1e12)
+        slices = [{"instance": _v(lvl, "00080018"), "frame": 1, "slope": 1.0, "intercept": 0.0}]
+        first = lvl
+        kind = "color"
+    else:
+        def order(d):
+            pos = _vals(d, "00200032")
+            return (_v(d, "00200013") if isinstance(_v(d, "00200013"), (int, float)) else 1e9, -(pos[2] if len(pos) == 3 else 0))
+        slices = []
+        for d in sorted(inst, key=order):
+            nframes = int(_num(_v(d, "00280008"), 1) or 1)
+            for f in range(1, nframes + 1):
+                slices.append({"instance": _v(d, "00080018"), "frame": f,
+                               "slope": _num(_v(d, "00281053"), 1.0), "intercept": _num(_v(d, "00281052"), 0.0)})
+        kind = "gray" if (_v(first, "00280002") or 1) == 1 else "color"
+
+    rows, cols = int(_v(first, "00280010") or 0), int(_v(first, "00280011") or 0)
+    if modality == "SM":
+        rows = int(_v(first, "00480007") or rows)
+        cols = int(_v(first, "00480006") or cols)
+    wc, ww = _num(_v(first, "00281050")), _num(_v(first, "00281051"))
+    spacing = _vals(first, "00280030")
+    return {
+        "study": study, "series": series, "modality": modality,
+        "description": _v(first, "0008103E"), "study_description": _v(first, "00081030"),
+        "kind": kind, "rows": rows, "cols": cols,
+        "photometric": _v(first, "00280004"),
+        "window": {"center": wc, "width": ww} if wc is not None and ww else None,
+        "pixel_spacing": [float(x) for x in spacing] if spacing else None,
+        "slice_thickness": _num(_v(first, "00180050")),
+        "slices": slices,
+    }
+
+
+# ---------------------------------------------------------------- pixels
+
+
+def _multipart_body(r: httpx.Response) -> bytes:
+    ctype = r.headers.get("content-type", "")
+    m = re.search(r'boundary="?([^";]+)"?', ctype)
+    if not m:
+        return r.content
+    boundary = ("--" + m.group(1)).encode()
+    part = r.content.split(boundary)[1]
+    return part.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0]
+
+
+def _frame_bytes(study: str, series: str, instance: str, frame: int, prefer_original: bool = False) -> tuple[bytes, str]:
+    """Grayscale: ask for uncompressed pixels (real values). Colour: take the original encoding (JPEG
+    decodes locally far faster than the server transcodes it)."""
+    url = f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/frames/{frame}"
+    r = _http.get(url, headers=RAW_ANY if prefer_original else RAW_LE)
+    if r.status_code >= 400:
+        r = _http.get(url, headers=RAW_LE if prefer_original else RAW_ANY)
+    r.raise_for_status()
+    return _multipart_body(r), r.headers.get("content-type", "")
+
+
+def _is_uncompressed(ctype: str) -> bool:
+    m = re.search(r"transfer-syntax=([0-9.]+)", ctype)
+    return not m or m.group(1) in ("1.2.840.10008.1.2.1", "1.2.840.10008.1.2", "1.2.840.10008.1.2.2")
+
+
+@lru_cache(maxsize=96)
+def _instance_meta(study: str, series: str, instance: str) -> dict:
+    r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/metadata", headers=JSON)
+    r.raise_for_status()
+    return r.json()[0]
+
+
+def _downscale(a: np.ndarray, max_side: int) -> np.ndarray:
+    step = int(np.ceil(max(a.shape[0], a.shape[1]) / max_side))
+    if step <= 1:
+        return a
+    h, w = (a.shape[0] // step) * step, (a.shape[1] // step) * step
+    a = a[:h, :w]
+    if a.ndim == 2:
+        return a.reshape(h // step, step, w // step, step).mean(axis=(1, 3))
+    return a.reshape(h // step, step, w // step, step, a.shape[2]).mean(axis=(1, 3))
+
+
+def _decode(raw: bytes, ctype: str, m: dict) -> np.ndarray:
+    rows, cols = int(_v(m, "00280010")), int(_v(m, "00280011"))
+    spp = int(_v(m, "00280002") or 1)
+    bits = int(_v(m, "00280100") or 16)
+    signed = int(_v(m, "00280103") or 0)
+    if not _is_uncompressed(ctype):
+        from PIL import Image  # compressed frame (JPEG / JPEG 2000) the server would not transcode
+
+        img = Image.open(io.BytesIO(raw))
+        if img.mode not in ("L", "RGB", "I;16", "I"):
+            img = img.convert("RGB")
+        return np.asarray(img)
+    if spp == 1:
+        dt = {8: np.int8 if signed else np.uint8, 16: np.int16 if signed else np.uint16, 32: np.int32 if signed else np.uint32}[bits]
+        return np.frombuffer(raw, dtype=dt)[: rows * cols].reshape(rows, cols)
+    a = np.frombuffer(raw, dtype=np.uint8)[: rows * cols * spp]
+    if int(_v(m, "00280006") or 0) == 1:  # planar
+        a = a.reshape(spp, rows, cols).transpose(1, 2, 0)
+    else:
+        a = a.reshape(rows, cols, spp)
+    if str(_v(m, "00280004") or "").startswith("YBR"):
+        y, cb, cr = a[..., 0].astype(np.float32), a[..., 1].astype(np.float32) - 128, a[..., 2].astype(np.float32) - 128
+        a = np.stack([y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb], -1).clip(0, 255).astype(np.uint8)
+    return a
+
+
+@lru_cache(maxsize=200)
+def gray_frame(study: str, series: str, instance: str, frame: int, slope: float, intercept: float) -> tuple[bytes, dict]:
+    """-> (raw little-endian pixels, header info). Values are real units (e.g. HU) = stored*scale + offset."""
+    raw, ctype = _frame_bytes(study, series, instance, frame)
+    a = _decode(raw, ctype, _instance_meta(study, series, instance))
+    if a.ndim == 3:  # a grayscale series stored as RGB
+        a = a[..., 0]
+    a = a.astype(np.float32) * slope + intercept
+    a = _downscale(a, MAX_GRAY)
+    lo, hi = float(a.min()), float(a.max())
+    if lo >= -32768 and hi <= 32767 and float(slope).is_integer():
+        return a.round().astype("<i2").tobytes(), {"dtype": "int16", "rows": a.shape[0], "cols": a.shape[1], "scale": 1, "offset": 0, "min": lo, "max": hi}
+    scale = (hi - lo) / 65535 if hi > lo else 1.0
+    q = ((a - lo) / scale).round().clip(0, 65535).astype("<u2")
+    return q.tobytes(), {"dtype": "uint16", "rows": a.shape[0], "cols": a.shape[1], "scale": scale, "offset": lo, "min": lo, "max": hi}
+
+
+@lru_cache(maxsize=120)
+def color_frame(study: str, series: str, instance: str, frame: int) -> bytes:
+    from PIL import Image
+
+    m = _instance_meta(study, series, instance)
+    if _v(m, "00080060") == "SM" and _v(m, "00480006"):
+        # stitch the tiles of this (lowest) pyramid level
+        tw, th = int(_v(m, "00280011")), int(_v(m, "00280010"))
+        W, H = int(_v(m, "00480006")), int(_v(m, "00480007"))
+        nx, ny = -(-W // tw), -(-H // th)
+        if nx * ny > 64:
+            raise ValueError("slide level too large to stitch")
+        canvas = np.zeros((ny * th, nx * tw, 3), dtype=np.uint8)
+        for i in range(nx * ny):
+            raw, ctype = _frame_bytes(study, series, instance, i + 1, prefer_original=True)
+            tile = _decode(raw, ctype, m)
+            if tile.ndim == 2:
+                tile = np.stack([tile] * 3, -1)
+            y, x = divmod(i, nx)
+            canvas[y * th:(y + 1) * th, x * tw:(x + 1) * tw] = tile[:th, :tw, :3]
+        a = canvas[:H, :W]
+    else:
+        raw, ctype = _frame_bytes(study, series, instance, frame, prefer_original=True)
+        a = _decode(raw, ctype, m)
+        if a.ndim == 2:
+            a = np.stack([a] * 3, -1)
+        if a.dtype != np.uint8:
+            a = (255 * (a - a.min()) / max(1, a.max() - a.min())).astype(np.uint8)
+    img = Image.fromarray(a[..., :3].astype(np.uint8))
+    img.thumbnail((MAX_COLOR, MAX_COLOR))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
+@lru_cache(maxsize=256)
+def series_thumb(study: str, series: str) -> bytes:
+    """Middle image of a series as a small JPEG (server-rendered with the DICOM's own window)."""
+    from PIL import Image
+
+    m = series_meta(study, series)
+    sl = m["slices"][len(m["slices"]) // 2]
+    if m["kind"] == "color":
+        data = color_frame(study, series, sl["instance"], sl["frame"])
+    else:
+        r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{sl['instance']}/frames/{sl['frame']}/rendered",
+                      headers={"Accept": "image/jpeg"})
+        r.raise_for_status()
+        data = r.content
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    img.thumbnail((256, 256))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=80)
+    return buf.getvalue()

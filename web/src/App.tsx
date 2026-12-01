@@ -3,23 +3,25 @@
 //   #/p/:pid/:tab                patient chart (summary | results | imaging | orders)
 //   #/p/:pid/orders/:oid         chart + ProtocolIQ open on that order
 //   #/order/:oid                 deep link (e.g. from an outside EHR's CDS card)
-import { ClipboardList, Lock, Search, Users } from "lucide-react";
+import { BookOpen, ClipboardList, Lock, Search, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Brief, type CensusPatient, type Passage, type RecResult } from "./api";
 import { Chart, usePatientContrast, type ChartTab } from "./ehr/Chart";
 import { Queue } from "./ehr/Queue";
+import { Library } from "./ehr/Library";
 import { egfrTone, sexShort } from "./format";
 import { PIQLogo, PluginPanel } from "./plugin/Plugin";
 import { SourceDrawer } from "./SourceDrawer";
 import { Button, Skeleton, SourceContext, cx, type SourceRequest } from "./ui";
 
-type Route = { view: "queue" } | { view: "chart"; pid: string; tab: ChartTab; oid?: string } | { view: "order"; oid: string };
+type Route = { view: "queue" } | { view: "library" } | { view: "chart"; pid: string; tab: ChartTab; oid?: string } | { view: "order"; oid: string };
 
 function parse(): Route {
   const h = decodeURIComponent(location.hash.replace(/^#/, ""));
   let m = h.match(/^\/p\/([^/]+)\/orders\/(.+)$/);
   if (m) return { view: "chart", pid: m[1], tab: "orders", oid: m[2] };
-  m = h.match(/^\/p\/([^/]+)(?:\/(summary|results|imaging|orders))?$/);
+  if (h === "/library") return { view: "library" };
+  m = h.match(/^\/p\/([^/]+)(?:\/(summary|results|imaging|orders|ask))?$/);
   if (m) return { view: "chart", pid: m[1], tab: (m[2] as ChartTab) ?? "summary" };
   m = h.match(/^\/order\/(.+)$/);
   if (m) return { view: "order", oid: m[1] };
@@ -27,7 +29,7 @@ function parse(): Route {
 }
 
 function go(r: Route) {
-  location.hash = r.view === "queue" ? "#/queue" : r.view === "order" ? `#/order/${r.oid}`
+  location.hash = r.view === "queue" ? "#/queue" : r.view === "library" ? "#/library" : r.view === "order" ? `#/order/${r.oid}`
     : r.oid ? `#/p/${encodeURIComponent(r.pid)}/orders/${encodeURIComponent(r.oid)}` : `#/p/${encodeURIComponent(r.pid)}/${r.tab}`;
 }
 
@@ -48,8 +50,8 @@ function EhrMark() {
         <rect width="28" height="28" rx="7" fill="#1e1f26" stroke="#343641" />
         <path d="M14 6l5 8h-3l3 6h-10l3-6h-3z" fill="#c8cbd4" />
       </svg>
-      <div className="leading-tight">
-        <div className="text-[14px] font-semibold tracking-tight">Cedar EHR</div>
+      <div className="hidden leading-tight sm:block">
+        <div className="whitespace-nowrap text-[14px] font-semibold tracking-tight">Cedar EHR</div>
         <div className="text-[10.5px] text-subtle">Demo hospital · synthetic patients</div>
       </div>
     </div>
@@ -185,12 +187,16 @@ export default function App() {
   return (
     <SourceContext.Provider value={setSource}>
       <div className="flex h-full flex-col">
-        <header className="z-30 flex h-13 shrink-0 items-center gap-5 border-b border-line bg-panel px-4">
+        <header className="z-30 flex h-13 shrink-0 items-center gap-3 border-b border-line bg-panel px-4 sm:gap-5">
           <button onClick={() => go({ view: "queue" })} className="cursor-pointer" aria-label="Cedar EHR home"><EhrMark /></button>
           <nav className="flex items-center gap-1" aria-label="Main">
             <button onClick={() => go({ view: "queue" })}
               className={cx("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium", route.view === "queue" ? "bg-raised text-fg" : "text-muted hover:text-fg")}>
-              <ClipboardList className="size-4" /> Protocoling queue {pending > 0 && <span className="num rounded-full bg-warn/15 px-1.5 text-[11px] text-warn">{pending}</span>}
+              <ClipboardList className="size-4" /> <span className="hidden sm:inline">Protocoling queue</span><span className="sm:hidden">Queue</span> {pending > 0 && <span className="num rounded-full bg-warn/15 px-1.5 text-[11px] text-warn">{pending}</span>}
+            </button>
+            <button onClick={() => go({ view: "library" })}
+              className={cx("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium", route.view === "library" ? "bg-raised text-fg" : "text-muted hover:text-fg")}>
+              <BookOpen className="size-4" /> <span className="hidden sm:inline">Protocol library</span><span className="sm:hidden">Library</span>
             </button>
           </nav>
           <div className="ml-auto flex items-center gap-4 text-[12px] text-muted">
@@ -205,13 +211,15 @@ export default function App() {
             <Census patients={census} active={pid} onPick={(p) => go({ view: "chart", pid: p, tab: "summary" })} />
           </aside>
 
-          <main className="scroll-thin min-w-0 flex-1 overflow-y-auto">
+          <main className={cx("scroll-thin min-w-0 flex-1", route.view === "library" ? "overflow-hidden" : "overflow-y-auto")}>
+            {route.view === "library" && <Library onPassages={addPassages} />}
             {route.view === "queue" && (
               <Queue briefs={briefs} loading={loading} onOpen={(b) => go({ view: "chart", pid: b.order.patient_id, tab: "orders", oid: b.order.order_id })} />
             )}
             {route.view === "chart" && (
               <Chart pid={route.pid} tab={route.tab} orders={patientOrders}
                 onTab={(t) => go({ view: "chart", pid: route.pid, tab: t })}
+                onPassages={addPassages}
                 onOpenOrder={(o) => go({ view: "chart", pid: route.pid, tab: "orders", oid: o })}
                 onSigned={(b) => { setBriefs((all) => [b, ...all]); load(); go({ view: "chart", pid: route.pid, tab: "orders", oid: b.order.order_id }); }} />
             )}

@@ -5,8 +5,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Brief, type CdsCard, type DicomStudy, type LabPoint, type PatientResponse } from "../api";
 import { daysSince, egfrTone, fmtAge, fmtDate, initials, type Tone } from "../format";
 import { Badge, Button, Card, Label, Skeleton, cx } from "../ui";
+import { ImagingBrowser } from "../viewer/Browser";
+import { Chat } from "../chat/Chat";
+import type { Passage } from "../api";
 
-export type ChartTab = "summary" | "results" | "imaging" | "orders";
+export type ChartTab = "summary" | "results" | "imaging" | "orders" | "ask";
 const TEXT: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", risk: "text-risk", info: "text-fg", neutral: "text-fg", accent: "text-accent" };
 
 const clean = (s: string) => s.replace(/\s*\((disorder|finding|substance|procedure|situation)\)/, "");
@@ -198,7 +201,7 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
       </Panel>
       <div className="xl:col-span-2">
         <Panel title="Recent imaging" icon={<Images className="size-4" />} action={<button onClick={() => onTab("imaging")} className="cursor-pointer text-[12px] text-muted hover:text-fg">Imaging</button>}>
-          <PriorImages pid={p.patient_id} max={6} />
+          <ImagingBrowser pid={p.patient_id} patientName={p.display_name || p.name} compact />
         </Panel>
       </div>
     </div>
@@ -242,7 +245,7 @@ function Imaging({ data }: { data: PatientResponse }) {
   const p = data.patient;
   return (
     <div className="space-y-4">
-      <Panel title="DICOM images (SIIM DICOMweb)" icon={<Images className="size-4" />}><PriorImages pid={p.patient_id} max={16} /></Panel>
+      <ImagingBrowser pid={p.patient_id} patientName={p.display_name || p.name} />
       <Panel title="Imaging history (FHIR ImagingStudy)" icon={<ClipboardList className="size-4" />}>
         {p.prior_imaging.length ? (
           <ul className="divide-y divide-line text-[13px]">
@@ -419,9 +422,9 @@ function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: B
 
 /* ================================================================ chart */
 
-export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned }: {
+export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned, onPassages }: {
   pid: string; tab: ChartTab; onTab: (t: ChartTab) => void; orders: Brief[];
-  onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void;
+  onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onPassages: (p: Record<string, Passage>) => void;
 }) {
   const [data, setData] = useState<PatientResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -438,15 +441,15 @@ export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned }: {
   if (!data) return <div className="space-y-4 p-6"><Skeleton className="h-16" /><Skeleton className="h-64" /></div>;
 
   const pending = orders.filter((o) => o.status === "pending").length;
-  const tabs: [ChartTab, string, number?][] = [["summary", "Summary"], ["results", "Results"], ["imaging", "Imaging"], ["orders", "Orders", pending]];
+  const tabs: [ChartTab, string, number?][] = [["summary", "Summary"], ["results", "Results"], ["imaging", "Imaging"], ["orders", "Orders", pending], ["ask", "Ask ProtocolIQ"]];
   return (
     <div>
       <Banner data={data} />
-      <div className="flex gap-1 border-b border-line bg-panel px-4 sm:px-5" role="tablist">
+      <div className="scroll-thin flex gap-0.5 overflow-x-auto border-b border-line bg-panel px-2 sm:gap-1 sm:px-5" role="tablist">
         {tabs.map(([k, label, n]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => onTab(k)}
-            className={cx("relative cursor-pointer px-3 py-2.5 text-[13px] font-medium transition-colors", tab === k ? "text-fg" : "text-muted hover:text-fg")}>
-            {label}{n ? <span className="num ml-1.5 rounded-full bg-warn/15 px-1.5 text-[11px] text-warn">{n}</span> : null}
+            className={cx("relative shrink-0 cursor-pointer whitespace-nowrap px-2 py-2.5 text-[13px] font-medium transition-colors sm:px-3", tab === k ? "text-fg" : "text-muted hover:text-fg")}>
+            {k === "ask" ? <span className="inline-flex items-center gap-1.5"><Sparkles className="size-3.5 text-accent" /><span className="sm:hidden">Ask</span><span className="hidden sm:inline">{label}</span></span> : label}{n ? <span className="num ml-1.5 rounded-full bg-warn/15 px-1.5 text-[11px] text-warn">{n}</span> : null}
             {tab === k && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" aria-hidden />}
           </button>
         ))}
@@ -456,6 +459,33 @@ export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned }: {
         {tab === "results" && <Results labs={labs} />}
         {tab === "imaging" && <Imaging data={data} />}
         {tab === "orders" && <Orders pid={pid} orders={orders} onOpenOrder={onOpenOrder} onSigned={onSigned} />}
+        {tab === "ask" && (
+          <div className="mx-auto max-w-[860px]">
+            <Chat
+              key={pid}
+              compact
+              endpoint={`/api/chat/patient/${encodeURIComponent(pid)}`}
+              onPassages={onPassages}
+              placeholder={`Ask about ${data.patient.display_name || data.patient.name}…`}
+              intro={
+                <div className="flex items-start gap-3">
+                  <Sparkles className="mt-0.5 size-4 shrink-0 text-accent" />
+                  <p className="text-[14px] leading-relaxed text-fg-2">
+                    Ask about this patient's record, imaging and reports, CT orders and protocols. Answers cite the patient's FHIR record and the
+                    UW protocols, ACR Appropriateness Criteria and ACR Contrast Manual, sentence by sentence.
+                  </p>
+                </div>
+              }
+              suggestions={[
+                "Is IV contrast safe for this patient right now?",
+                "Summarize the kidney function trend.",
+                "What did the most recent imaging report say?",
+                "Which CT protocol fits the open order, and why?",
+                "Any allergies that matter for a CT with contrast?",
+              ]}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

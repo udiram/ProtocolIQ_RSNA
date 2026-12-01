@@ -6,18 +6,22 @@ import type { Passage } from "./api";
 import { ratingTone, type Tone } from "./format";
 import { Badge, Label, Sheet, cx, type SourceRequest } from "./ui";
 
-type Kind = "acr" | "contrast" | "uw" | "other";
+type Kind = "acr" | "acrv" | "contrast" | "uw" | "patient" | "other";
 
 function kindOf(id: string | null | undefined): Kind {
   if (!id) return "other";
   if (id.startsWith("acr:")) return "acr";
-  if (id.startsWith("acrcm:")) return "contrast";
+  if (id.startsWith("acrv:")) return "acrv";
+  if (id.startsWith("acrcm")) return "contrast";
+  if (id.startsWith("patient:")) return "patient";
   if (id.startsWith("uw:")) return "uw";
   return "other";
 }
 
 const KIND_LABEL: Record<Kind, string> = {
   acr: "ACR Appropriateness Criteria",
+  acrv: "ACR Appropriateness Criteria",
+  patient: "Patient record",
   contrast: "ACR Manual on Contrast Media",
   uw: "UW/GE CT Protocols",
   other: "Source",
@@ -131,6 +135,59 @@ function AcrEvidence({ passage }: { passage: Passage }) {
   );
 }
 
+function splitOnQuote(text: string, quote?: string | null): [string, string, string] | null {
+  if (!quote) return null;
+  const words = quote.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return null;
+  const m = new RegExp(words.join("\\s+"), "i").exec(text);
+  return m ? [text.slice(0, m.index), m[0], text.slice(m.index + m[0].length)] : null;
+}
+
+/* ---------------------------------------------------------------- ACR scenario table, patient record */
+
+function AcrVariantEvidence({ passage, quote }: { passage: Passage; quote?: string | null }) {
+  const lines = passage.text.split("\n");
+  const scenario = lines[0]?.replace(/^Variant \d+:\s*/, "");
+  const rows = lines.slice(1).map((l) => l.match(/^- (.*): (.*), rating (\S+)$/)).filter(Boolean) as RegExpMatchArray[];
+  const q = (quote ?? "").toLowerCase();
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl border border-line bg-white/[0.02] p-4">
+        <Label>Topic</Label>
+        <div className="mt-1 text-[14.5px] font-medium leading-snug">{passage.doc.replace(/^ACR Appropriateness Criteria:\s*/, "")}</div>
+        <Label className="mt-3">Clinical scenario · {passage.section}</Label>
+        <p className="mt-1 text-[14px] leading-relaxed text-fg-2">{scenario}</p>
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {rows.map((m, i) => {
+          const r = Number(m[3]) || null;
+          const hit = q && q.includes(m[1].toLowerCase().slice(0, 24));
+          return (
+            <li key={i} className={cx("flex items-center gap-3 px-3 py-2", hit && "bg-accent/[0.08]")}>
+              <span className={cx("num grid size-7 shrink-0 place-items-center rounded-lg text-[13px] font-semibold ring-1 ring-inset", RATING_CLS[ratingTone(r)])}>{m[3]}</span>
+              <span className="min-w-0 flex-1 text-[13px] text-fg-2">{m[1]}</span>
+              <span className="shrink-0 text-[11.5px] text-subtle">{m[2]}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function PatientEvidence({ passage, quote }: { passage: Passage; quote?: string | null }) {
+  const parts = useMemo(() => splitOnQuote(passage.text, quote), [passage.text, quote]);
+  return (
+    <div>
+      <Label>{passage.section}</Label>
+      <div className="mt-2 whitespace-pre-wrap rounded-2xl border border-line bg-white/[0.02] p-4 text-[13.5px] leading-relaxed text-fg-2">
+        {parts ? <>{parts[0]}<mark>{parts[1]}</mark>{parts[2]}</> : passage.text}
+      </div>
+      <p className="mt-2 text-[12px] text-subtle">From the patient's FHIR record on the SIIM server.</p>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- extracted text (fallback / transparency) */
 
 function ExtractedText({ passage, quote }: { passage: Passage; quote?: string | null }) {
@@ -201,13 +258,16 @@ export function SourceDrawer({ req, passage, onClose }: { req: SourceRequest | n
           </div>
 
           <div>
-            <div className="text-[15px] font-medium leading-snug">{kind === "acr" ? "Rating table row" : passage.doc}</div>
-            {passage.section && kind !== "acr" && <div className="mt-0.5 text-[13px] text-muted">{passage.section}</div>}
+            <div className="text-[15px] font-medium leading-snug">{kind === "acr" ? "Rating table row" : kind === "acrv" ? "Rating table" : passage.doc}</div>
+            {passage.section && kind !== "acr" && kind !== "acrv" && kind !== "patient" && <div className="mt-0.5 text-[13px] text-muted">{passage.section}</div>}
           </div>
 
-          {kind === "acr" ? <AcrEvidence passage={passage} /> : kind === "contrast" || kind === "uw" ? <PdfEvidence passage={passage} quote={req?.quote} /> : null}
+          {kind === "acr" ? <AcrEvidence passage={passage} />
+            : kind === "acrv" ? <AcrVariantEvidence passage={passage} quote={req?.quote} />
+            : kind === "patient" ? <PatientEvidence passage={passage} quote={req?.quote} />
+            : kind === "contrast" || kind === "uw" ? <PdfEvidence passage={passage} quote={req?.quote} /> : null}
 
-          {req?.quote && kind !== "acr" && (
+          {req?.quote && (kind === "contrast" || kind === "uw") && (
             <figure>
               <Label>Quoted</Label>
               <blockquote className="mt-2 border-l-2 border-accent pl-3.5 text-[14px] leading-relaxed text-fg">{req.quote}</blockquote>
@@ -220,7 +280,7 @@ export function SourceDrawer({ req, passage, onClose }: { req: SourceRequest | n
                 Open original <ExternalLink className="size-3.5" aria-hidden />
               </a>
             )}
-            {kind !== "acr" && <ExtractedText passage={passage} quote={req?.quote} />}
+            {(kind === "contrast" || kind === "uw") && passage.text && <ExtractedText passage={passage} quote={req?.quote} />}
           </div>
         </div>
       ) : (
