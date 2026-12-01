@@ -1,6 +1,7 @@
 {
  "correct": 20,
  "total": 20,
+ "ran": "2026-12-01",
  "rows": [
   {
    "id": "E01",
@@ -17,7 +18,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 27.9
+   "seconds": 14.7
   },
   {
    "id": "E02",
@@ -34,7 +35,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 27.3
+   "seconds": 14.8
   },
   {
    "id": "E03",
@@ -51,7 +52,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 28.7
+   "seconds": 15.3
   },
   {
    "id": "E04",
@@ -68,7 +69,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast",
    "contrast": "ok",
-   "seconds": 28.3
+   "seconds": 14.9
   },
   {
    "id": "E05",
@@ -85,7 +86,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast multiphase",
    "contrast": "ok",
-   "seconds": 11.2
+   "seconds": 11.3
   },
   {
    "id": "E06",
@@ -102,7 +103,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast multiphase",
    "contrast": "ok",
-   "seconds": 9.9
+   "seconds": 11.9
   },
   {
    "id": "E07",
@@ -119,7 +120,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen without and with IV contrast",
    "contrast": "ok",
-   "seconds": 10.9
+   "seconds": 13.3
   },
   {
    "id": "E08",
@@ -136,7 +137,7 @@
    "protocol_cited": true,
    "acr_exam": "CTU without and with IV contrast",
    "contrast": "ok",
-   "seconds": 16.3
+   "seconds": 12.0
   },
   {
    "id": "E09",
@@ -153,7 +154,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis without IV contrast",
    "contrast": "not_needed",
-   "seconds": 10.9
+   "seconds": 9.9
   },
   {
    "id": "E10",
@@ -170,7 +171,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA abdomen and pelvis without and with IV contrast",
    "contrast": "high_risk",
-   "seconds": 11.6
+   "seconds": 11.3
   },
   {
    "id": "E11",
@@ -187,7 +188,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA pulmonary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 11.2
+   "seconds": 10.3
   },
   {
    "id": "E12",
@@ -204,7 +205,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA pulmonary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 11.6
+   "seconds": 11.8
   },
   {
    "id": "E13",
@@ -221,7 +222,7 @@
    "protocol_cited": true,
    "acr_exam": "CT chest without IV contrast high-resolution",
    "contrast": "not_needed",
-   "seconds": 11.7
+   "seconds": 10.5
   },
   {
    "id": "E14",
@@ -238,7 +239,7 @@
    "protocol_cited": true,
    "acr_exam": "CT chest without IV contrast screening",
    "contrast": "not_needed",
-   "seconds": 12.2
+   "seconds": 13.6
   },
   {
    "id": "E15",
@@ -253,9 +254,9 @@
    "correct": true,
    "right_family_wrong_size": false,
    "protocol_cited": true,
-   "acr_exam": null,
+   "acr_exam": "CT head without IV contrast",
    "contrast": "not_needed",
-   "seconds": 8.0
+   "seconds": 9.1
   },
   {
    "id": "E16",
@@ -270,9 +271,9 @@
    "correct": true,
    "right_family_wrong_size": false,
    "protocol_cited": true,
-   "acr_exam": null,
+   "acr_exam": "CT cervical spine without IV contrast",
    "contrast": "not_needed",
-   "seconds": 9.6
+   "seconds": 10.6
   },
   {
    "id": "E17",
@@ -289,7 +290,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA head with IV contrast",
    "contrast": "ok",
-   "seconds": 11.3
+   "seconds": 11.0
   },
   {
    "id": "E18",
@@ -304,9 +305,9 @@
    "correct": true,
    "right_family_wrong_size": false,
    "protocol_cited": true,
-   "acr_exam": null,
+   "acr_exam": "CT neck with IV contrast",
    "contrast": "precautions",
-   "seconds": 9.5
+   "seconds": 12.2
   },
   {
    "id": "E19",
@@ -323,7 +324,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA coronary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 9.0
+   "seconds": 9.7
   },
   {
    "id": "E20",
@@ -341,7 +342,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA chest abdomen pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 10.4
+   "seconds": 9.9
   }
  ]
 }

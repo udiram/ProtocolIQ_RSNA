@@ -63,7 +63,7 @@ def main(ids: list[str]) -> None:
         mark = "✓" if r.get("correct") else ("~" if r.get("right_family_wrong_size") else "✗")
         print(f"{mark} {r['id']}  {r.get('exam_ordered', '')[:44]:44}  expected: {r.get('expected', '')[:46]:46}  picked: {r.get('picked_name') or r.get('error')}")
     print(f"\nProtocol correct: {ok}/{len(rows)}  (right protocol, wrong size version: {size})")
-    OUT.write_text(json.dumps({"correct": ok, "total": len(rows), "rows": rows}, indent=1))
+    OUT.write_text(json.dumps({"correct": ok, "total": len(rows), "ran": time.strftime("%Y-%m-%d"), "rows": rows}, indent=1))
     print(f"wrote {OUT}")
 
 

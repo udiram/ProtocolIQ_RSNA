@@ -27,6 +27,9 @@ export function useImagingIndex(pid: string) {
 export function ImagingBrowser({ pid, patientName, compact = false }: { pid: string; patientName: string; compact?: boolean }) {
   const { index, err } = useImagingIndex(pid);
   const [open, setOpen] = useState<{ study: string; series: string } | null>(null);
+  // a series the server cannot render (a document filed under an image modality) is dropped from the grid
+  const [dead, setDead] = useState<Set<string>>(new Set());
+  const drop = (uid: string) => setDead((d) => new Set(d).add(uid));
 
   if (err) return <p className="text-[13px] text-risk">Could not reach the image server: {err}</p>;
   if (!index) return <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="aspect-square" />)}</div>;
@@ -41,13 +44,13 @@ export function ImagingBrowser({ pid, patientName, compact = false }: { pid: str
   const viewer = open && <ImageViewer index={index} patientName={patientName} initial={open} onClose={() => setOpen(null)} />;
 
   if (compact) {
-    const tiles = withImages.flatMap((st) => st.series.filter((s) => s.image).slice(0, 2).map((s) => ({ st, s }))).slice(0, 8);
+    const tiles = withImages.flatMap((st) => st.series.filter((s) => s.image && !dead.has(s.uid)).slice(0, 2).map((s) => ({ st, s }))).slice(0, 8);
     return (
       <>
         <div className="scroll-thin flex gap-3 overflow-x-auto pb-1">
           {tiles.map(({ st, s }) => (
             <button key={s.uid} onClick={() => setOpen({ study: st.uid, series: s.uid })} className="group w-28 shrink-0 cursor-pointer text-left">
-              <img src={`/api/imaging/thumb/${st.uid}/${s.uid}`} alt={`${s.modality} ${s.description ?? ""}`} loading="lazy"
+              <img src={`/api/imaging/thumb/${st.uid}/${s.uid}`} alt={`${s.modality} ${s.description ?? ""}`} loading="lazy" onError={() => drop(s.uid)}
                 className="aspect-square w-28 rounded-lg border border-line bg-black object-cover transition-transform group-hover:scale-[1.02]" />
               <div className="mt-1 truncate text-[11.5px] text-fg-2">{s.description ?? st.description ?? s.modality}</div>
               <div className="num text-[10.5px] text-subtle">{s.modality} · {st.date}</div>
@@ -62,8 +65,9 @@ export function ImagingBrowser({ pid, patientName, compact = false }: { pid: str
   return (
     <div className="space-y-4">
       {withImages.map((st) => {
-        const imgs = st.series.filter((s) => s.image);
+        const imgs = st.series.filter((s) => s.image && !dead.has(s.uid));
         const other = st.series.length - imgs.length;
+        if (!imgs.length) return null;
         const report = st.reports?.[0];
         return (
           <Card key={st.uid} className="overflow-hidden">
@@ -80,7 +84,7 @@ export function ImagingBrowser({ pid, patientName, compact = false }: { pid: str
               {imgs.map((s) => (
                 <button key={s.uid} onClick={() => setOpen({ study: st.uid, series: s.uid })} className="group cursor-pointer text-left" aria-label={`Open ${s.modality} ${s.description ?? "series"}`}>
                   <div className="relative overflow-hidden rounded-lg border border-line bg-black">
-                    <img src={`/api/imaging/thumb/${st.uid}/${s.uid}`} alt="" loading="lazy" className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" />
+                    <img src={`/api/imaging/thumb/${st.uid}/${s.uid}`} alt="" loading="lazy" onError={() => drop(s.uid)} className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" />
                     <span className="num absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10.5px] text-white/80">{s.count}</span>
                   </div>
                   <div className="mt-1 truncate text-[12px] text-fg-2">{s.description ?? s.modality}</div>

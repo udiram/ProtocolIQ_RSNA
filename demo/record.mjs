@@ -25,6 +25,8 @@ console.log("cancel check", JSON.stringify(await page.evaluate(async () => {
   return { signed: made.fhir, cancelled: gone, stillListed: left };
 })));
 await page.reload(); await page.waitForSelector("tbody tr"); await sleep(1500);
+const KB = await page.evaluate(() => fetch("/api/about").then((x) => x.json())); // the numbers on the cards are the app's own
+console.log("kb", JSON.stringify(KB));
 
 /* ------------------------------------------------------------ title */
 await r.cursor(false);
@@ -33,12 +35,19 @@ await sleep(900);
 await r.start(); mark("title");
 await page.mouse.move(700, 420);
 await sleep(4600);
-await r.card(`<div class="eyebrow">Every CT order asks three questions</div><h2>Each answer comes from its own source.</h2>
+await r.card(`<div class="eyebrow">The problem</div><h2>Every CT order needs a protocol before it can be scanned.</h2>
+  <p>A radiologist works it out by hand, order by order, from guidelines and a manual hundreds of pages long. ProtocolIQ drafts it as the order arrives, for the three people who touch it.</p>
   <div class="grid">
-    <div class="q"><div class="n">1 · Right exam?</div><div class="h">ACR Appropriateness Criteria</div><div class="s">291 clinical scenarios, every CT option rated 1 to 9. Claude picks the scenario and quotes the rating row.</div></div>
+    <div class="q"><div class="n">Ordering clinician</div><div class="h">At order entry</div><div class="s">A CDS Hooks card in their own EHR: is this the right exam, and is contrast safe for this patient?</div></div>
+    <div class="q"><div class="n">Radiologist</div><div class="h">In the protocoling queue</div><div class="s">Exam, contrast and protocol proposed in about ten seconds, each with its evidence. Approve or edit.</div></div>
+    <div class="q"><div class="n">CT technologist</div><div class="h">At the scanner</div><div class="s">The approved protocol in the order the console asks for it, every value tied to its manual page.</div></div>
+  </div>`, 8800);
+await r.card(`<div class="eyebrow">Three questions</div><h2>Each answer comes from its own source.</h2>
+  <div class="grid">
+    <div class="q"><div class="n">1 · Right exam?</div><div class="h">ACR Appropriateness Criteria</div><div class="s">${KB.acr_scenarios} clinical scenarios across ${KB.acr_topics} topics. Claude picks the scenario and must quote the rating row.</div></div>
     <div class="q"><div class="n">2 · Contrast?</div><div class="h">ACR Manual on Contrast Media</div><div class="s">Fixed rules for kidney function, allergies and metformin. The AI never decides contrast.</div></div>
-    <div class="q"><div class="n">3 · Which protocol?</div><div class="h">UW / GE CT Protocols v11</div><div class="s">167 protocols, down to timing, kV, noise index and recons, each value tied to its manual page.</div></div>
-  </div>`, 7200);
+    <div class="q"><div class="n">3 · Which protocol?</div><div class="h">UW / GE CT Protocols v11</div><div class="s">${KB.uw_protocols} protocols, down to timing, kV, noise index and recons, each value tied to its manual page.</div></div>
+  </div>`, 6800);
 mark("queue");
 
 /* ------------------------------------------------------------ queue */
@@ -97,7 +106,7 @@ await plugin.getByText("Guided setup").waitFor({ timeout: 90000 });
 await r.cap("Scanner setup", "The same protocol, laid out the way the <b>CT console</b> organises it: a guided checklist for the technologist.", "left");
 await sleep(2600);
 const next = plugin.getByRole("button", { name: /Done, next step/ });
-for (let i = 0; i < 2; i++) { await r.click(next, { after: 250 }); await sleep(1500); }
+for (let i = 0; i < 2; i++) { await r.click(next, { after: 250 }); await sleep(1200); }
 await r.cap("Scanner setup", "Timing, kV, noise index, recons: <b>every value opens the manual page</b> it was read from.", "left");
 const steps = plugin.locator('nav[aria-label="Setup steps"] button');
 await r.click(steps.filter({ hasText: "Recons" })); await sleep(2200);
@@ -127,7 +136,7 @@ await r.click(page.getByPlaceholder(/Start typing/), { after: 200 });
 await r.type("CT abdomen without IV contrast");
 await r.click(page.getByPlaceholder(/Clinical question/), { after: 200 });
 await r.type("Pancreatic mass on ultrasound, weight loss. Suspected pancreatic cancer.", 20);
-await page.getByText(/ACR rates this/).waitFor({ timeout: 30000 });
+await page.getByText(/Consider CT abdomen/).waitFor({ timeout: 30000 });
 await r.cap("At order entry", "In a fraction of a second: a better-rated exam exists, <b>but it needs contrast and this patient has AKI</b>. The card says both.");
 await sleep(2400);
 await r.click(page.getByRole("button", { name: "Details", exact: true }));
@@ -139,21 +148,22 @@ mark("chart");
 await r.go(`/p/${STEVE}/summary`, 2600);
 await r.cap("Patient chart", "Read live from the <b>SIIM FHIR R5</b> server: problems, medications, allergies and the kidney-function trend.");
 await r.glide(1050, 330, 900); await sleep(3200);
-await r.go("/p/siimjoe/imaging", 800);
+await r.uncap();
+await r.go("/p/siimjoe/imaging", 500);
+await r.cap("Prior imaging", "Every study on <b>SIIM DICOMweb</b>, matched to the patient by identifier and to its report.");
 await page.locator('button[aria-label^="Open CT"]').first().waitFor({ timeout: 60000 });
 await page.waitForFunction(() => [...document.querySelectorAll("main img")].slice(0, 8).every((i) => i.complete), null, { timeout: 60000 }).catch(() => {});
-await r.cap("Prior imaging", "Every study on <b>SIIM DICOMweb</b>, matched to its report.");
-await sleep(2200);
+await sleep(2400);
 await r.click(page.locator('button[aria-label^="Open CT Chest"]').first(), { after: 300 });
 const viewer = page.locator('[aria-label="Image viewer"]');
 await viewer.waitFor();
 await page.waitForFunction(() => !document.querySelector('[aria-label="Image viewer"] .animate-spin'), null, { timeout: 60000 });
 await r.cap("Image viewer", "A real DICOM viewer in the browser: <b>true Hounsfield units</b>, window presets, cine and the report.");
 await r.glide(620, 420, 700); await sleep(2500);
-for (let i = 0; i < 16; i++) { await page.mouse.wheel(0, 40); await sleep(150); }
+for (let i = 0; i < 14; i++) { await page.mouse.wheel(0, 40); await sleep(130); }
 await r.click(viewer.getByRole("button", { name: "Lung", exact: true }), { after: 500 });
 await r.glide(620, 420, 500);
-for (let i = 0; i < 14; i++) { await page.mouse.wheel(0, -40); await sleep(150); }
+for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -40); await sleep(130); }
 await r.click(viewer.getByRole("button", { name: "Bone", exact: true }), { after: 900 });
 await r.click(viewer.getByRole("button", { name: "Soft tissue", exact: true }), { after: 1100 });
 await page.keyboard.press("Escape"); await settle(500);
@@ -188,15 +198,28 @@ await sleep(3800);
 /* ------------------------------------------------------------ results + end */
 mark("results");
 await r.uncap(); await r.cursor(false);
-await r.card(`<div class="eyebrow">Does it pick the right protocol?</div><h2>Run live against a 20-case answer key.</h2>
+const ev = KB.eval ?? { correct: 20, total: 20, cited: 20, median_seconds: 12 };
+await r.card(`<div class="eyebrow">Built to be checked</div><h2>A clinician can verify every line in one click.</h2>
+  <div class="grid">
+    <div class="q"><div class="n">No AI in contrast safety</div><div class="s">Fixed rules, each showing the sentence of the ACR manual it rests on.</div></div>
+    <div class="q"><div class="n">Quotes are verified</div><div class="s">Every quoted source is looked up on its page. Not found means flagged in red, never hidden.</div></div>
+    <div class="q"><div class="n">The radiologist decides</div><div class="s">Approve or edit. The approval goes to FHIR with a Provenance record.</div></div>
+  </div>`, 7400);
+await r.card(`<div class="eyebrow">Does it pick the right protocol?</div><h2>Run live against a ${ev.total}-case answer key.</h2>
   <div class="stats">
-    <div class="st"><div class="v">20<em>/20</em></div><div class="l">expected UW protocols picked, including the size version</div></div>
-    <div class="st"><div class="v">20<em>/20</em></div><div class="l">protocol citations verified on the manual page</div></div>
-    <div class="st"><div class="v">0</div><div class="l">contrast decisions made by AI: fixed, cited rules only</div></div>
+    <div class="st"><div class="v">${ev.correct}<em>/${ev.total}</em></div><div class="l">expected UW protocols picked, including the size version</div></div>
+    <div class="st"><div class="v">${ev.cited}<em>/${ev.total}</em></div><div class="l">protocol choices with a verified citation</div></div>
+    <div class="st"><div class="v">${Math.round(ev.median_seconds)}<em>s</em></div><div class="l">median time for a full, cited proposal</div></div>
     <div class="st"><div class="v">0.2<em>s</em></div><div class="l">CDS Hooks card, from rating tables and rules alone</div></div>
   </div>
-  <div class="sub">Real exam names and reason-for-exam wording · synthetic patients on the SIIM FHIR R5 server</div>`, 8000);
+  <div class="sub">Real exam names and reason-for-exam wording · synthetic patients on the SIIM FHIR R5 server</div>`, 7600);
 page.evaluate(() => fetch("/api/orders/wl-e10/approve", { method: "DELETE" })).catch(() => {}); // leave the live queue as it was
+await r.card(`<div class="eyebrow">Plugs into real systems</div><h2>Standard interfaces, nothing bespoke.</h2>
+  <div class="grid">
+    <div class="q"><div class="n">CDS Hooks 2.0</div><div class="h">Any EHR can call it</div><div class="s">order-select and order-sign with prefetch. Cards link back to the full cited proposal.</div></div>
+    <div class="q"><div class="n">FHIR R5</div><div class="h">Reads the chart, writes the order</div><div class="s">Conditions, allergies, medications and labs in. ServiceRequest and Provenance out.</div></div>
+    <div class="q"><div class="n">DICOMweb</div><div class="h">Prior imaging in the browser</div><div class="s">Studies matched by patient identifier, viewed in real units with their reports.</div></div>
+  </div>`, 6800);
 await r.card(`${LOGO}<h1>Protocol<i>IQ</i></h1><p>Decision support a radiologist can check in one click.</p><div class="sub">Team Slice, Slice Baby &nbsp;·&nbsp; RSNA 2026 Vibe Coding Hackathon &nbsp;·&nbsp; Claude + SIIM FHIR R5 + DICOMweb + CDS Hooks 2.0</div>`, 4800);
 mark("end");
 const dur = await r.stop();

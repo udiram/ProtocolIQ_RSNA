@@ -71,6 +71,7 @@ class PatientSummary(BaseModel):
     has_acute_kidney_injury: bool = False
     prior_imaging: list[PriorStudy] = Field(default_factory=list)
     mrn: str | None = None
+    identifiers: list[str] = Field(default_factory=list)  # every Patient.identifier value; DICOM PatientID is one of them
     weight_kg: float | None = None  # latest body weight (LOINC 29463-7)
     height_cm: float | None = None  # latest body height (LOINC 8302-2)
     bmi: float | None = None  # latest BMI (LOINC 39156-5), or computed from weight and height
@@ -180,6 +181,8 @@ class Recommendation(BaseModel):
     ordered_rating: CitedField = Field(default_factory=CitedField)  # value: AcrRow dict or None
     exam: CitedField = Field(default_factory=CitedField)  # recommended exam; value: AcrRow dict
     change_suggested: bool = False
+    ordered_same_exam: bool = False  # the ACR row marked as ordered names exactly the exam on the order
+    order_covers_pick: bool = False  # the order is broader than the best-rated row and already includes it
     out_of_scope_note: str | None = None  # a higher-rated non-CT option exists (ProtocolIQ is CT-only)
     # Part 2 - contrast? (ACR Manual on Contrast Media)
     contrast_ordered: ContrastDecision | None = None  # for the exam as ordered

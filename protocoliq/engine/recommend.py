@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import time
 from typing import Any, Callable
 
@@ -25,21 +26,24 @@ from pydantic import BaseModel
 
 from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
-from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct, normalize_exam
+from protocoliq.engine.contrast_rules import (
+    contrast_agent_for, evaluate_contrast, is_ct, normalize_exam, order_covers, same_exam,
+)
 from protocoliq.engine.validate import validate_recommendation
 from protocoliq.kb.acr import AcrVariant, to_passages
 from protocoliq.kb.contrast_manual import load_rule_passages
-from protocoliq.kb.search import for_weight, search_acr, search_uw
+from protocoliq.kb.search import for_weight, search_acr, search_uw, with_siblings
 from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, protocol_passages
 from protocoliq.models import (
     AcrRow, CitedField, ImagingOrder, Passage, PatientSummary, Phase, ProtocolRef, Recommendation, age_years,
 )
 
-PROMPT_VERSION = "7-ct-weight"
+PROMPT_VERSION = "11-covered-orders"
 N_PROTOCOLS = 3
 UW_PAGES_PER_PROTOCOL = 3
 EFFORT = "low"
 CACHE_DIR = DATA_DIR / "rec_cache"
+FALLBACK_DIR = DATA_DIR / "rec_fallback"  # one saved proposal per demo order, used only when the model cannot be reached
 
 Emit = Callable[[str, dict], None]
 
@@ -53,7 +57,7 @@ If no ACR variant fits the indication, leave the three ACR picks empty and say s
 2. Protocol: always pick a UW protocol - for the recommended CT exam, or for the exam as ordered when no ACR variant fits. It must fit the indication. Size versions: the UW manual makes the Dual Energy version the default for patients under 250 lbs and uses the Over 250 lbs version for heavier patients; the candidates already list the version that fits the patient's recorded weight, so keep it. Prefer a disease-specific protocol (for example pancreas, HCC, kidney tumor, urothelial, active bleeder, cancer follow-up, flank pain, CTPA, TAVR, coronary, stroke) over the routine protocol when the indication matches it.
 3. From that protocol's pages, list the scan phases in order with the delay in seconds after the start of injection when the text gives one (null if not given, e.g. non-contrast or bolus-tracked without a fixed delay), and 3 to 6 key technique settings (for example oral contrast, IV contrast agent and rate, bolus tracking, scan range, slice thickness) as short label/value pairs.
 
-Citations: every passage_id must be one of the ids given. Every quote must be copied character-for-character from that passage: one short span of 8 to 200 characters, no paraphrase, no ellipses, no joining of separate lines. If you cannot find a supporting span, leave passage_id and quote empty.
+Citations: every passage_id must be one of the ids given. Every quote must be copied character-for-character from that passage: one short span of 8 to 200 characters, no paraphrase, no ellipses, no joining of separate lines. The one exception: when a value is printed directly under its heading (for example "Oral Contrast" with "None" on the next line), quote the heading and the value together as they appear, never the value or the heading alone. If you cannot find a supporting span, leave passage_id and quote empty.
 
 Rationale: 2 to 4 plain sentences a radiologist can scan."""
 
@@ -159,6 +163,7 @@ class RecommendationResult(BaseModel):
     elapsed_ms: int
     cached: bool = False
     created_at: str
+    fallback_reason: str | None = None  # set when this is a saved proposal shown because the live run failed
 
 
 # ---------------------------------------------------------------- candidates
@@ -179,10 +184,27 @@ def _protocol_pages(p: UwProtocol) -> list[Passage]:
     return [x for x in pages if x.id in keep] or pages[:1]
 
 
-def gather_candidates(order: ImagingOrder, pediatric: bool = False, weight_lb: float | None = None):
+N_HISTORY_VARIANTS = 3
+_ONCOLOGIC = re.compile(r"cancer|carcinoma|neoplasm|malignan|tumou?r|lymphoma|leukemia|myeloma|melanoma|sarcoma|metasta", re.I)
+
+
+def cancer_history(p: PatientSummary) -> str:
+    """The patient's cancer diagnoses, newest first. Orders such as "metastatic disease evaluation" name no
+    primary; the problem list does, and ACR's oncology scenarios are organised by primary."""
+    conds = sorted((c for c in p.conditions if _ONCOLOGIC.search(c.display) and "benign" not in c.display.lower()),
+                   key=lambda c: c.date or dt.date.min, reverse=True)
+    return "; ".join(dict.fromkeys(re.sub(r"\s*\((disorder|finding|situation)\)", "", c.display) for c in conds[:3]))
+
+
+def gather_candidates(order: ImagingOrder, pediatric: bool = False, weight_lb: float | None = None, history: str = ""):
     exam = normalize_exam(order.text)
     query = f"{exam}. {order.reason or ''}"
     variants = search_acr(query, pediatric=pediatric)
+    if history:  # scenarios found only once the cancer history is known are added, never swapped in
+        have = {v.id for v in variants}
+        extra = [v for v in search_acr(f"{query} {history}", pediatric=pediatric) if v.id not in have]
+        variants = variants + extra[:N_HISTORY_VARIANTS]
+    variants = with_siblings(variants, pediatric=pediatric)
     protocols = for_weight(search_uw(query, k=N_PROTOCOLS, pediatric=pediatric, order_text=exam), weight_lb)
     ct_ids = {r.passage_id for v in variants for r in v.procedures if is_ct(r.procedure)}
     passages: dict[str, Passage] = {p.id: p for p in to_passages(variants) if p.id in ct_ids}
@@ -240,12 +262,42 @@ def cache_key(order: ImagingOrder, patient: PatientSummary) -> str:
 
 
 def load_cached(order: ImagingOrder, patient: PatientSummary) -> RecommendationResult | None:
-    f = CACHE_DIR / f"{cache_key(order, patient)}.json"
+    return _load(CACHE_DIR / f"{cache_key(order, patient)}.json", order, patient)
+
+
+def save_fallback(order: ImagingOrder, result: RecommendationResult) -> None:
+    FALLBACK_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {"text": order.text, "reason": order.reason, "result": json.loads(result.model_dump_json())}
+    (FALLBACK_DIR / f"{order.order_id}.json").write_text(json.dumps(payload))
+
+
+def load_fallback(order: ImagingOrder, patient: PatientSummary, why: str) -> RecommendationResult | None:
+    """The proposal saved for this order (same exam and reason), for when the model cannot be reached.
+    Contrast is still decided now, by the rules, on the current record."""
+    f = FALLBACK_DIR / f"{order.order_id}.json"
+    try:
+        saved = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    if saved.get("text") != order.text or saved.get("reason") != order.reason:
+        return None
+    tmp_ok = _load_json(saved["result"], order, patient)
+    return tmp_ok.model_copy(update={"fallback_reason": why}) if tmp_ok else None
+
+
+def _load(f, order: ImagingOrder, patient: PatientSummary) -> RecommendationResult | None:
     if not f.exists():
         return None
     try:
-        r = RecommendationResult.model_validate_json(f.read_text())
+        return _load_json(json.loads(f.read_text()), order, patient)
     except ValueError:  # half-written or from an older schema: run it again
+        return None
+
+
+def _load_json(data: dict, order: ImagingOrder, patient: PatientSummary) -> RecommendationResult | None:
+    try:
+        r = RecommendationResult.model_validate(data)
+    except ValueError:
         return None
     rec = r.recommendation
     rec.order_id = order.order_id
@@ -253,11 +305,25 @@ def load_cached(order: ImagingOrder, patient: PatientSummary) -> RecommendationR
     # Contrast is decided by fixed rules, so it is never served stale: re-run it on today's record
     # (an eGFR that was 20 days old when the proposal was saved may be past the recency limit now).
     today = config.today()
-    exam = rec.exam.value["procedure"] if isinstance(rec.exam.value, dict) else order.text
+    best = rec.exam.value if isinstance(rec.exam.value, dict) else None
+    ordered = rec.ordered_rating.value if isinstance(rec.ordered_rating.value, dict) else None
+    rec.change_suggested = suggests_change(order.text, (ordered or {}).get("rating"), ordered is not None,
+                                           (best or {}).get("procedure"), (best or {}).get("rating"))
+    rec.ordered_same_exam = bool(ordered and same_exam(order.text, ordered.get("procedure")))
+    rec.order_covers_pick = bool(best and order_covers(order.text, best.get("procedure")))
+    exam = best["procedure"] if best and rec.change_suggested else order.text
     rec.contrast = evaluate_contrast(patient, contrast_agent_for(exam), today=today)
     rec.contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today)
     r.recommendation = validate_recommendation(rec, r.passages)  # re-check with the current validator
     return r.model_copy(update={"cached": True})
+
+
+def suggests_change(order_text: str, ordered_rating: int | None, has_ordered: bool, best_procedure: str | None, best_rating: int | None) -> bool:
+    """Propose a different exam only when the best-rated CT is rated above the order (or the order is not rated
+    for the scenario) and the order does not already include it. A combined order is never narrowed to one row."""
+    if not best_procedure or best_procedure.lower() == order_text.lower() or order_covers(order_text, best_procedure):
+        return False
+    return not has_ordered or (best_rating or 0) > (ordered_rating or 0)
 
 
 # ---------------------------------------------------------------- live partial results
@@ -300,9 +366,14 @@ class _LiveEmitter:
             rows = {r.passage_id: r for r in (v.procedures if v else [])}
             ordered = rows.get((d.get("ordered_exam") or {}).get("passage_id", ""))
             best = rows.get((d.get("recommended_exam") or {}).get("passage_id", ""))
-            agent = contrast_agent_for(best.procedure if best else self.order.text)
+            change = suggests_change(self.order.text, ordered.rating if ordered else None, ordered is not None,
+                                     best.procedure if best else None, best.rating if best else None)
+            # a kept order is protocoled (and contrast-checked) as it was ordered
+            agent = contrast_agent_for(best.procedure if best and change else self.order.text)
             self.emit("partial", {
-                "kind": "exam",
+                "kind": "exam", "change": change,
+                "ordered_same_exam": bool(ordered and same_exam(self.order.text, ordered.procedure)),
+                "order_covers_pick": bool(best and order_covers(self.order.text, best.procedure)),
                 "topic": v.topic if v else None,
                 "variant": v.text if v else None,
                 "ordered": {"procedure": ordered.procedure, "rating": ordered.rating, "category": ordered.category} if ordered else None,
@@ -355,7 +426,8 @@ def recommend(
     contrast_iod = evaluate_contrast(patient, "iodinated", today=today)
     emit("stage", {"step": "contrast", "label": "Applied ACR contrast rules"})
 
-    variants, protocols, passages = gather_candidates(order, pediatric=pediatric, weight_lb=patient.weight_lb)
+    variants, protocols, passages = gather_candidates(order, pediatric=pediatric, weight_lb=patient.weight_lb,
+                                                      history=cancer_history(patient))
     emit("candidates", {
         "label": f"Matched {len(variants)} ACR scenarios and {len(protocols)} UW protocols",
         "acr": [{"id": v.id, "topic": v.topic, "variant": v.text} for v in variants],
@@ -448,7 +520,9 @@ def _assemble(order, draft: LlmDraft, patient, variants: list[AcrVariant], proto
     ordered = next((r for r in table if r.is_ordered), None)
     best = next((r for r in table if r.is_recommended), None)
 
-    recommended_exam = best.procedure if best else order.text
+    change = suggests_change(order.text, ordered.rating if ordered else None, ordered is not None,
+                             best.procedure if best else None, best.rating if best else None)
+    recommended_exam = best.procedure if best and change else order.text  # a kept order stays exactly as ordered
     out_of_scope = None
     if variant:
         best_ct = max((r.rating or 0 for r in table), default=0)
@@ -479,8 +553,9 @@ def _assemble(order, draft: LlmDraft, patient, variants: list[AcrVariant], proto
                           ordered is not None and in_variant(draft.ordered_exam)),
         exam=cf(best.model_dump() if best else None, draft.recommended_exam, best is not None and in_variant(draft.recommended_exam)),
         out_of_scope_note=out_of_scope,
-        change_suggested=bool(best and (ordered is None or (best.rating or 0) > (ordered.rating or 0))
-                              and best.procedure.lower() != order.text.lower()),
+        change_suggested=change,
+        ordered_same_exam=bool(ordered and same_exam(order.text, ordered.procedure)),
+        order_covers_pick=bool(best and order_covers(order.text, best.procedure)),
         contrast_ordered=contrast_ordered,
         contrast=contrast,
         protocol=cf(_ref(proto).model_dump() if proto else None, draft.uw_protocol,

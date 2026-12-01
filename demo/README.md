@@ -1,8 +1,9 @@
 # Demo video
 
-`ProtocolIQ_demo.mp4` (3 min, 1080p) is a walkthrough recorded on the live deployment: queue triage, a live protocoling
-run with its evidence, scanner setup, approval to FHIR, the CDS Hooks card at order entry, the chart and DICOM viewer,
-the patient chat and the protocol library.
+`ProtocolIQ_demo.mp4` (3 min 33 s, 1080p, captions, no audio) is a walkthrough recorded on the live deployment: who it is
+for, queue triage, a live protocoling run with its evidence, scanner setup, approval to FHIR, the CDS Hooks card at order
+entry, the chart and DICOM viewer, the patient chat and the protocol library, then the safeguards, the answer-key result
+and the interfaces it speaks. The numbers on its cards are read from the running app (`/api/about`).
 
 To record it again after a change:
 

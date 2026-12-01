@@ -59,7 +59,15 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(_app):
     def warm():
-        # search indexes and PDFs first: the CDS hook needs them and must answer fast
+        # The worklist is readable at once: fill every row from the saved snapshot (no network), stamped as old
+        # so the live record replaces it moments later. Without a snapshot the rows fill as the server answers.
+        snapshot = FhirClient(offline=True)
+        for pid in {o.patient_id for o in all_orders()} - set(_store["external_patients"]):
+            try:
+                _patient_cache.setdefault(pid, (0.0, build_patient_summary(snapshot, pid)))
+            except Exception:  # noqa: BLE001 - not in the snapshot
+                pass
+        # search indexes and PDFs next: the CDS hook needs them and must answer fast
         from protocoliq.engine.recommend import gather_candidates
         from protocoliq.kb.contrast_manual import load_rule_passages
         load_rule_passages()
@@ -72,6 +80,12 @@ async def lifespan(_app):
         _load_in_background({o.patient_id for o in all_orders()})
         from protocoliq import chat
         chat.warm()
+        if os.environ.get("RAILWAY_ENVIRONMENT"):  # deployed: complete the image snapshot on this disk while the key works
+            from protocoliq.snapshot import warm_images
+            try:
+                warm_images()
+            except Exception as e:  # noqa: BLE001
+                print(f"image snapshot skipped: {e}")
     def reseed_after_wipe():
         # SIIM wipes uploads at 3 AM ET; check every 20 minutes and put the worklist back
         from protocoliq.fhir.seed import needs_seed, seed
@@ -108,11 +122,27 @@ def _authed(request: Request) -> bool:
 OPEN_PATHS = ("/api/login", "/api/session", "/api/health")
 
 
+# CDS Hooks clients are often browser apps on another origin (the public sandbox, a SMART-on-FHIR EHR shell),
+# so the service must answer CORS preflights. Only /cds-services is opened: it uses no cookies. /api stays same-origin.
+CDS_CORS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Max-Age": "86400",
+}
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     p = request.url.path
     if p.startswith("/api/") and p not in OPEN_PATHS and not _authed(request):
         return JSONResponse({"detail": "login required"}, status_code=401)
+    if p.startswith("/cds-services"):
+        if request.method == "OPTIONS":
+            return Response(status_code=204, headers=CDS_CORS)
+        response = await call_next(request)
+        response.headers.update(CDS_CORS)
+        return response
     response = await call_next(request)
     if p.startswith("/assets/") and response.status_code == 200:
         # file names carry a content hash, so a browser never needs to ask again
@@ -152,6 +182,40 @@ def health():
 def status():
     """Where patient data is coming from right now: the live SIIM server, or the saved snapshot."""
     return {"fhir": siim.status(), "server": FHIR_BASE_URL, "today": config.today().isoformat()}
+
+
+@lru_cache(maxsize=1)
+def _about() -> dict:
+    """What the knowledge base holds and how the last answer-key run went, for the overview page."""
+    from protocoliq.engine.contrast_rules import is_ct
+    from protocoliq.kb.acr import load_variants
+    from protocoliq.kb.contrast_manual import ANCHORS
+    from protocoliq.kb.uw_manual import load_protocols
+
+    variants = load_variants()
+    ct = [v for v in variants if any(is_ct(r.procedure) for r in v.procedures)]
+    out: dict = {
+        "acr_topics": len({v.topic_id for v in ct}), "acr_scenarios": len(ct),
+        "acr_ct_rows": sum(1 for v in ct for r in v.procedures if is_ct(r.procedure)),
+        "uw_protocols": len(load_protocols()), "contrast_rules": len(ANCHORS),
+        "orders": len(_WORKLIST) + len(DEMO_ORDERS), "eval": None,
+    }
+    try:
+        ev = json.loads((ROOT / "eval" / "results.json").read_text())
+        rows = ev.get("rows", [])
+        secs = sorted(r["seconds"] for r in rows if r.get("seconds"))
+        out["eval"] = {"correct": ev["correct"], "total": ev["total"], "ran": ev.get("ran"),
+                       "cited": sum(1 for r in rows if r.get("protocol_cited")),
+                       "median_seconds": secs[len(secs) // 2] if secs else None}
+    except (OSError, ValueError, KeyError):
+        pass
+    return out
+
+
+@app.get("/api/about")
+def about(request: Request):
+    base = (os.environ.get("PUBLIC_URL") or str(request.base_url)).rstrip("/")
+    return {**_about(), "cds_discovery": f"{base}/cds-services", "fhir_server": FHIR_BASE_URL}
 
 
 # ---------------------------------------------------------------- order store
@@ -232,7 +296,8 @@ def get_patient(pid: str) -> PatientSummary:
     except FhirError as e:
         if "-> 404" in str(e) or "-> 410" in str(e):
             raise HTTPException(404, "No such patient on the FHIR server") from e
-        if hit:  # the server is unreachable: an older copy beats an error page
+        if hit:  # the server is unreachable: an older copy beats an error page (and is not retried for a minute)
+            _patient_cache[pid] = (time.time() - PATIENT_TTL + 60, hit[1])
             return hit[1]
         raise HTTPException(502, f"FHIR server: {e}") from e
     _patient_cache[pid] = (time.time(), p)
@@ -275,13 +340,21 @@ def _load_in_background(pids: set[str]) -> None:
         _pool.submit(lambda p=pid: (_safe_patient(p), _loading.discard(p)))
 
 
+def _refresh_in_background(pids: set[str]) -> None:
+    """Load records that are missing, and re-read the ones older than PATIENT_TTL, so an open worklist
+    picks up a new lab or allergy without anyone opening the chart."""
+    now = time.time()
+    due = {p for p in pids - set(_store["external_patients"])
+           if p not in _patient_cache or now - _patient_cache[p][0] > PATIENT_TTL}
+    if due:
+        _load_in_background(due)
+
+
 @app.get("/api/orders")
 def list_orders():
     """Never waits on FHIR: rows whose patient isn't loaded yet come back with patient=null."""
     orders = all_orders()
-    missing = {o.patient_id for o in orders} - set(_patient_cache) - set(_store["external_patients"])
-    if missing:
-        _load_in_background(missing)
+    _refresh_in_background({o.patient_id for o in orders})
     return [_brief(o) for o in orders]
 
 
@@ -392,9 +465,7 @@ def census():
     by_pid: dict[str, list[ImagingOrder]] = {}
     for o in all_orders():
         by_pid.setdefault(o.patient_id, []).append(o)
-    missing = set(by_pid) - set(_patient_cache) - set(_store["external_patients"])
-    if missing:
-        _load_in_background(missing)
+    _refresh_in_background(set(by_pid))
     out = []
     for pid, orders in by_pid.items():
         ext = _store["external_patients"].get(pid)
@@ -514,7 +585,16 @@ async def recommend_stream(oid: str, fresh: bool = False):
         try:
             from protocoliq.engine.scan_program import prefetch
 
-            r = recommend(order, patient, emit=emit, use_cache=not fresh, on_protocol=lambda pr: prefetch(pr.id))
+            try:
+                r = recommend(order, patient, emit=emit, use_cache=not fresh, on_protocol=lambda pr: prefetch(pr.id))
+            except Exception as e:  # noqa: BLE001 - model unreachable, out of credit, cut off
+                from protocoliq.engine.recommend import load_fallback
+
+                r = load_fallback(order, patient, why=(str(e) or e.__class__.__name__)[:200])
+                if r is None:
+                    raise
+                print(f"recommend failed for {oid}, serving the saved proposal: {e}")
+                emit("stage", {"step": "fallback", "label": "Model unavailable: loaded the saved proposal"})
             if r.recommendation.protocol.value:
                 prefetch(r.recommendation.protocol.value["id"])
             emit("result", json.loads(r.model_dump_json()))
@@ -621,6 +701,24 @@ def _check_uids(*uids: str) -> None:
         raise HTTPException(400, "bad uid")
 
 
+_SSN = re.compile(r"\d{3}-\d{2}-\d{4}")
+
+
+def _patient_studies(p: PatientSummary) -> list[dict]:
+    """The patient's DICOM studies, found by the identifiers on their FHIR record (the MRN first).
+    A patient who came from another EHR has no images on the SIIM server, whatever their name is."""
+    from protocoliq import imaging
+
+    if p.patient_id.startswith("ext-"):
+        return []
+    ids = [i for i in dict.fromkeys([p.mrn, *p.identifiers]) if i and not _SSN.fullmatch(i)][:3]
+    seen: dict[str, dict] = {}
+    for pid in ids:
+        for st in imaging.studies(pid):
+            seen.setdefault(st["uid"], dict(st))  # copies: the cached list is shared between requests
+    return sorted(seen.values(), key=lambda s: s["date"] or "", reverse=True)
+
+
 def _reports(pid: str) -> list[dict]:
     out = []
     try:
@@ -644,15 +742,12 @@ def _reports(pid: str) -> list[dict]:
 @app.get("/api/imaging/{pid}")
 async def imaging_index(pid: str):
     """All DICOM studies for a patient (SIIM DICOMweb), with the radiology report matched by date."""
-    from protocoliq import imaging
 
     p = await run_in_threadpool(get_patient, pid)
-    name = (p.display_name or p.name).split()
     try:
-        studies = await run_in_threadpool(imaging.studies, f"{name[-1]}^{name[0]}*") if name else []
+        studies = await run_in_threadpool(_patient_studies, p)
     except Exception as e:  # noqa: BLE001 - rate limit, expired key, server down
         raise HTTPException(502, f"The image server did not answer ({e.__class__.__name__})") from e
-    studies = [dict(st) for st in studies]  # the cached list is shared: attach reports to copies
     reports = await run_in_threadpool(_reports, pid)
     words = lambda t: set(re.findall(r"[a-z]{3,}", (t or "").lower()))  # noqa: E731
     for st in studies:
@@ -767,13 +862,8 @@ async def chat_docs(body: ChatTurn):
 
 
 def _imaging_index_sync(pid: str, p: PatientSummary) -> dict | None:
-    from protocoliq import imaging
-
-    name = (p.display_name or p.name).split()
-    if not name:
-        return None
     try:
-        studies = imaging.studies(f"{name[-1]}^{name[0]}*")
+        studies = _patient_studies(p)
     except Exception:  # noqa: BLE001 - chat still answers from the FHIR record
         studies = []
     reports = _reports(pid)
@@ -938,4 +1028,6 @@ if WEB_DIST.exists():
         f = (WEB_DIST / path).resolve()
         if path and f.is_file() and WEB_DIST.resolve() in f.parents:
             return FileResponse(f)
+        if re.search(r"\.[A-Za-z0-9]{2,5}$", path):  # a missing file (favicon.ico, robots.txt) is not a page
+            raise HTTPException(404, "Not found")
         return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})

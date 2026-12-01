@@ -35,7 +35,7 @@ class FhirClient:
         self.base = base_url.rstrip("/")
         self.offline = offline if offline is not None else os.environ.get("PROTOCOLIQ_OFFLINE") == "1"
         self._http = httpx.Client(
-            timeout=60,
+            timeout=httpx.Timeout(30, connect=6),  # an unreachable server must fail over to the snapshot quickly
             headers={"apikey": api_key, "Accept": FHIR_JSON, "Content-Type": FHIR_JSON},
         )
 
@@ -66,6 +66,8 @@ class FhirClient:
             if cache.exists():
                 return json.loads(cache.read_text())
             raise FhirError(f"offline and not cached: {path} {params}")
+        if siim.denied() and cache.exists():  # the key was just refused: do not ask 266 more times per refresh
+            return json.loads(cache.read_text())
         try:
             data = self._request("GET", path, params=params).json()
         except (FhirError, ValueError):

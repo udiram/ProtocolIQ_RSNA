@@ -2,11 +2,21 @@
 
 RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 
-ProtocolIQ is a plugin that proposes a protocol for every incoming CT order, live, and shows the source behind every choice. It answers three questions, each from its own source:
+Before a CT is scanned, a radiologist settles three things for every order: is this the right exam for the indication, is IV contrast safe for this patient, and which scanner protocol to run. It is done by hand, one order at a time, from guidelines and a protocol manual hundreds of pages long. ProtocolIQ is a plugin that drafts all three as the order arrives, shows the source behind every choice, and leaves the decision with the radiologist.
+
+| Who | Where | What they get |
+|---|---|---|
+| **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, the better-rated CT if there is one, and any contrast risk on the record |
+| **Radiologist** | The protocoling queue and the docked plugin | The exam, the contrast decision and the UW protocol in about ten seconds, each expandable to its evidence; approve or edit |
+| **CT technologist** | The scanner setup tab and the protocol library | The approved protocol in the order the console asks for it, every value linked to its manual page |
+
+The app's **Overview** page (`#/about`) says the same with live numbers and links into each workflow.
+
+It answers three questions, each from its own source:
 
 | Question | Source | How |
 |---|---|---|
-| **1. Right exam for this indication?** | ACR Appropriateness Criteria rating tables (70 adult CT topics, ~290 scenarios) | BM25 retrieval, then Claude picks the scenario and the best-rated **CT** exam and quotes the rating row |
+| **1. Right exam for this indication?** | ACR Appropriateness Criteria rating tables (210 adult topics, about 900 scenarios with a CT option) | BM25 retrieval, then Claude picks the scenario and the best-rated **CT** exam and quotes the rating row |
 | **2. Contrast, given kidneys and allergies?** | ACR Manual on Contrast Media (2026) | **Fixed rules, no AI**: eGFR bands, AKI, dialysis, metformin, prior reactions. Each rule quotes the manual's page |
 | **3. Which protocol, with what settings?** | UW/GE CT Protocols, Revolution Apex Elite v11 | Claude picks the UW protocol; a second pass turns its pages into a **scanner-console program** (scout, series/groups, timing, kV/mA, coverage speed, recons, reformats) with every value tied to its page |
 
@@ -32,11 +42,11 @@ ProtocolIQ is a standard CDS Hooks 2.0 service:
 - Discovery: `GET /cds-services` (`protocoliq-order-select`, `protocoliq-order-sign`, with prefetch for patient, conditions, allergies, medications and kidney labs)
 - In WintEHR: register an external CDS Hooks service with the app's base URL. Cards link back to the full protocol in ProtocolIQ.
 
-The hook answers in about 0.2 s from the rating tables and contrast rules only; the language model runs in the plugin. When the better-rated exam needs IV contrast and the order did not, the card checks the patient against that exam too and says so (for example AKI or eGFR < 30). The hook only calls back to public FHIR servers, never private addresses.
+The service answers CORS preflights, so browser-based clients such as the public CDS Hooks sandbox can call it. The hook answers in about 0.2 s from the rating tables and contrast rules only; the language model runs in the plugin. When the better-rated exam needs IV contrast and the order did not, the card checks the patient against that exam too and says so (for example AKI or eGFR < 30). The hook only calls back to public FHIR servers, never private addresses.
 
 ## Does it pick the right protocol?
 
-`eval/run_eval.py` runs the 20-case worklist (`protocoliq/worklist_20.json`: real exam names and reason-for-exam wording, synthetic patients) live against its answer key. Latest run (Nov 30, 2026): **20 / 20** expected UW protocols, including the size version (Dual Energy under 250 lbs vs Over 250 lbs), each with a verified citation, in about 10 to 30 seconds per order.
+`eval/run_eval.py` runs the 20-case worklist (`protocoliq/worklist_20.json`: real exam names and reason-for-exam wording, synthetic patients) live against its answer key. Latest run (Dec 1, 2026): **20 / 20** expected UW protocols, including the size version (Dual Energy under 250 lbs vs Over 250 lbs), each with a verified citation, all 20 matched to an ACR scenario, median 12 seconds per order. Separately, all 40 demo orders were run on the deployed site: every one completed, in about 10 seconds each.
 
 ```bash
 uv run python -m eval.run_eval
@@ -56,7 +66,9 @@ uv run pytest                                           # rules, retrieval, cita
 
 Frontend development: `cd web && npm run dev` (proxies `/api` and `/cds-services` to `PIQ_API`, default `http://localhost:8620`).
 
-Deploy: `scripts/deploy.sh` builds the web app and uploads a clean staging copy to Railway (code, built frontend, source PDFs, FHIR snapshot and scanner programs; never `.env`). Secrets live in Railway variables.
+Deploy: `scripts/deploy.sh` builds the web app and uploads a clean staging copy to Railway (code, built frontend, source PDFs, the FHIR and image snapshot, scanner programs and saved fallback proposals; never `.env`). Secrets live in Railway variables.
+
+Snapshot: `uv run python -m protocoliq.snapshot` re-seeds the worklist and saves every demo patient's record, labs, reports and images under `data/`; `--proposals` also saves one proposal per demo order. The app reads these only when the live source fails: the FHIR and image server (the header then says "snapshot"), or the model (the proposal is then labelled as saved, and contrast is still re-checked by the rules).
 
 ## Layout
 
@@ -81,6 +93,7 @@ web/src/plugin/                 ProtocolIQ: live recommendation, scanner console
 ## Sources and limits
 
 - Source documents (ACR, UW, contrast manual) are **not** in this repository: redistribution needs permission. `corpus/` and `data/` are gitignored.
-- SIIM event keys stop working Dec 2, 2026 at 6:00 PM CT; the app then reads patient data from its saved FHIR snapshot and the header shows "snapshot" instead of "live". Images come only from the live server.
+- SIIM event keys stop working Dec 2, 2026 at 6:00 PM CT; the app then reads patient records and the saved image studies from its snapshot and the header shows "snapshot" instead of "live". Writes to FHIR (signing, approving) are then kept in the app only, and it says so.
+- Images are matched to a chart by the identifier on the FHIR record (DICOM PatientID), never by name.
 - Contrast rule thresholds and wording still need review by a clinician on the team.
 - Decision support only. All data is synthetic.

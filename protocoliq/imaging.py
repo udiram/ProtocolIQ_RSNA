@@ -9,19 +9,23 @@ The SIIM API key never leaves the server.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
 import re
+import threading
+import zlib
 from functools import lru_cache
 
 import httpx
 import numpy as np
 
 from protocoliq import siim
-from protocoliq.config import FHIR_BASE_URL, SIIM_API_KEY
+from protocoliq.config import DATA_DIR, FHIR_BASE_URL, SIIM_API_KEY
 from protocoliq.kb.pdf import LOCK as PDF_LOCK
 
 DICOMWEB = FHIR_BASE_URL.rsplit("/fhir", 1)[0] + "/dicomweb"
-_http = httpx.Client(timeout=60, headers={"apikey": SIIM_API_KEY})
+_http = httpx.Client(timeout=httpx.Timeout(60, connect=6), headers={"apikey": SIIM_API_KEY})
 JSON = {"Accept": "application/dicom+json"}
 RAW_LE = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1'}
 RAW_ANY = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=*'}
@@ -49,6 +53,46 @@ def _get(url: str, **kw) -> httpx.Response:
     return siim.send(_http, "GET", url, retry_500=False, **kw)
 
 
+# ---------------------------------------------------------------- on-disk copy
+#
+# A stored DICOM object never changes, so what was fetched once is kept on disk and served from there: the
+# viewer gets faster, the image server gets fewer requests, and the studies shipped in data/dicom_cache keep
+# opening after the hackathon key expires. Only the list of a patient's studies is asked live first.
+
+CACHE = DATA_DIR / "dicom_cache"
+CACHE_LIMIT = 1_500_000_000  # bytes written by this process; the snapshot shipped with the app is not counted
+_written = 0
+_disk_lock = threading.Lock()
+
+
+def _slot(kind: str, *parts):
+    name = hashlib.sha1("|".join(str(x) for x in parts).encode()).hexdigest()[:24]
+    return CACHE / kind / name
+
+
+def _disk_get(kind: str, *parts) -> bytes | None:
+    try:
+        return _slot(kind, *parts).read_bytes()
+    except OSError:
+        return None
+
+
+def _disk_put(kind: str, data: bytes, *parts) -> None:
+    global _written
+    with _disk_lock:
+        if _written + len(data) > CACHE_LIMIT:
+            return
+        _written += len(data)
+    try:
+        f = _slot(kind, *parts)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(f)
+    except OSError:
+        pass  # a full or read-only disk only costs the cache
+
+
 def _num(x, default=None):
     try:
         return float(x)
@@ -60,8 +104,23 @@ def _num(x, default=None):
 
 
 @lru_cache(maxsize=64)
-def studies(name_query: str) -> list[dict]:
-    r = _get(f"{DICOMWEB}/studies", params={"00100010": name_query, "limit": 50,
+def studies(patient_id: str) -> list[dict]:
+    """Every study whose DICOM PatientID (0010,0020) is this identifier. Matching is by identifier, never by
+    name: two patients can share a name. Asked live (new studies appear); the saved list answers when the
+    server does not."""
+    try:
+        out = _studies_live(patient_id)
+    except Exception:  # noqa: BLE001 - rate limit exhausted, expired key, server down
+        saved = _disk_get("studies", patient_id)
+        if saved is None:
+            raise
+        return json.loads(saved)
+    _disk_put("studies", json.dumps(out).encode(), patient_id)
+    return out
+
+
+def _studies_live(patient_id: str) -> list[dict]:
+    r = _get(f"{DICOMWEB}/studies", params={"00100020": patient_id, "limit": 50,
                                             "includefield": "00081030,00080061,00080020,00201206,00201208"}, headers=JSON)
     r.raise_for_status()  # an error is raised, not cached: a rate-limited lookup must not stick as "no images"
     out = []
@@ -96,6 +155,15 @@ def studies(name_query: str) -> list[dict]:
 
 @lru_cache(maxsize=128)
 def series_meta(study: str, series: str) -> dict:
+    saved = _disk_get("meta", study, series)
+    if saved is not None:
+        return json.loads(saved)
+    out = _series_meta_live(study, series)
+    _disk_put("meta", json.dumps(out).encode(), study, series)
+    return out
+
+
+def _series_meta_live(study: str, series: str) -> dict:
     r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/metadata", headers=JSON)
     r.raise_for_status()
     inst = r.json()
@@ -203,12 +271,16 @@ def _instance_meta(study: str, series: str, instance: str) -> dict:
 @lru_cache(maxsize=12)
 def _pdf_bytes(study: str, series: str, instance: str) -> bytes:
     """The PDF inside an Encapsulated PDF object (the whole object is fetched; the PDF is its last element)."""
+    saved = _disk_get("pdf", study, series, instance)
+    if saved is not None:
+        return saved
     r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}", headers=DICOM_FILE)
     r.raise_for_status()
     body = _multipart_body(r)
     i, j = body.find(b"%PDF-"), body.rfind(b"%%EOF")
     if i < 0 or j < i:
         raise ValueError("no PDF found in this object")
+    _disk_put("pdf", body[i : j + 5], study, series, instance)
     return body[i : j + 5]
 
 
@@ -271,6 +343,16 @@ def _decode(raw: bytes, ctype: str, m: dict) -> np.ndarray:
 @lru_cache(maxsize=200)
 def gray_frame(study: str, series: str, instance: str, frame: int, slope: float, intercept: float) -> tuple[bytes, dict]:
     """-> (raw little-endian pixels, header info). Values are real units (e.g. HU) = stored*scale + offset."""
+    saved = _disk_get("gray", study, series, instance, frame, slope, intercept)
+    if saved is not None:
+        head, _, body = saved.partition(b"\n")
+        return zlib.decompress(body), json.loads(head)
+    data, info = _gray_frame_live(study, series, instance, frame, slope, intercept)
+    _disk_put("gray", json.dumps(info).encode() + b"\n" + zlib.compress(data, 6), study, series, instance, frame, slope, intercept)
+    return data, info
+
+
+def _gray_frame_live(study: str, series: str, instance: str, frame: int, slope: float, intercept: float) -> tuple[bytes, dict]:
     raw, ctype = _frame_bytes(study, series, instance, frame)
     a = _decode(raw, ctype, _instance_meta(study, series, instance))
     if a.ndim == 3:  # a grayscale series stored as RGB
@@ -287,6 +369,15 @@ def gray_frame(study: str, series: str, instance: str, frame: int, slope: float,
 
 @lru_cache(maxsize=120)
 def color_frame(study: str, series: str, instance: str, frame: int) -> bytes:
+    saved = _disk_get("color", study, series, instance, frame)
+    if saved is not None:
+        return saved
+    out = _color_frame_live(study, series, instance, frame)
+    _disk_put("color", out, study, series, instance, frame)
+    return out
+
+
+def _color_frame_live(study: str, series: str, instance: str, frame: int) -> bytes:
     from PIL import Image
 
     m = _instance_meta(study, series, instance)
@@ -325,6 +416,15 @@ def color_frame(study: str, series: str, instance: str, frame: int) -> bytes:
 @lru_cache(maxsize=256)
 def series_thumb(study: str, series: str) -> bytes:
     """Middle image of a series as a small JPEG (server-rendered with the DICOM's own window)."""
+    saved = _disk_get("thumb", study, series)
+    if saved is not None:
+        return saved
+    out = _series_thumb_live(study, series)
+    _disk_put("thumb", out, study, series)
+    return out
+
+
+def _series_thumb_live(study: str, series: str) -> bytes:
     from PIL import Image
 
     m = series_meta(study, series)

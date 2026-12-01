@@ -13,6 +13,7 @@ from protocoliq.models import ImagingOrder, LabValue, PatientSummary, age_years
 def _fast(monkeypatch):
     monkeypatch.setattr(siim.time, "sleep", lambda _s: None)
     monkeypatch.setattr(siim, "_down_until", 0.0)
+    monkeypatch.setattr(siim, "_denied_until", 0.0)
 
 
 def _client(statuses: list[int]) -> tuple[httpx.Client, list[int]]:
@@ -161,3 +162,127 @@ def test_library_chat_reads_the_matching_protocol_whole():
         assert f"uw:{proto.id}:p{pg}" in ids
     heavy = [p.id for p in chat.retrieve("pancreas protocol for a patient over 250 lbs") if p.id.startswith("uw:")]
     assert heavy[0].startswith("uw:abd-pancreas-cancer-neoplasm-screening-over-250-lbs:")
+
+
+def test_short_value_is_verified_only_under_its_heading():
+    from protocoliq.engine.validate import check_field
+    from protocoliq.models import CitedField, Passage
+
+    page = {"p": Passage(id="p", doc="UW", text="IV Contrast\nIohexol 350\nOral Contrast\nNone\nPre-Scan Instructions\nNone")}
+    f = CitedField(value={"label": "Oral contrast", "value": "None"}, citation_id="p", quote="None")
+    assert check_field(f, page).status == "unsupported"  # "None" alone proves nothing
+    assert check_field(f, page, label="Oral contrast").status == "supported"
+    assert check_field(f, page, label="Bolus tracking").status == "unsupported"
+    whole = f.model_copy(update={"quote": "Oral Contrast\nNone"})
+    assert check_field(whole, page).status == "supported"
+
+
+def test_cds_matching_respects_body_region_and_order_shorthand():
+    from protocoliq.cds import _sim
+
+    assert _sim("CT abdomen with IV contrast", "CT abdomen and pelvis with IV contrast") == 0
+    assert _sim("CT ABDOMEN PELVIS W IV CONTRAST", "CT abdomen and pelvis with IV contrast") > 0.7
+    assert _sim("CT HEAD W/ O IV CONTRAST", "CT head without IV contrast") == 1
+    assert _sim("STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION", "CT head without IV contrast") == 0  # a CTA is not a CT
+
+
+def test_cds_endpoints_answer_cors_preflight_and_reject_bad_json():
+    from fastapi.testclient import TestClient
+
+    from protocoliq import server
+
+    c = TestClient(server.app)
+    pre = c.options("/cds-services/protocoliq-order-select", headers={"Origin": "https://sandbox.cds-hooks.org", "Access-Control-Request-Method": "POST"})
+    assert pre.status_code == 204 and pre.headers["access-control-allow-origin"] == "*"
+    assert c.get("/cds-services", headers={"Origin": "https://ehr.example"}).headers["access-control-allow-origin"] == "*"
+    assert c.post("/cds-services/protocoliq-order-select", content="{nope", headers={"Content-Type": "application/json"}).status_code == 400
+    assert "access-control-allow-origin" not in c.get("/api/health").headers  # the app's own API stays same-origin
+
+
+def test_cancer_history_finds_the_oncology_scenario_without_displacing_the_rest():
+    from protocoliq.engine.recommend import cancer_history, gather_candidates
+    from protocoliq.models import CodedItem
+
+    p = PatientSummary(patient_id="p", name="T", conditions=[
+        CodedItem(display="Squamous cell carcinoma of the tonsil, treated"), CodedItem(display="Benign neoplasm of skin"), CodedItem(display="Hypertension")])
+    assert cancer_history(p) == "Squamous cell carcinoma of the tonsil, treated"
+    order = ImagingOrder(order_id="o", patient_id="p", text="CT NECK W IV CONTRAST", reason="Metastatic disease evaluation")
+    base, _, _ = gather_candidates(order)
+    with_history, _, _ = gather_candidates(order, history=cancer_history(p))
+    assert [v.id for v in with_history[:8]] == [v.id for v in base[:8]]  # what search found first stays first
+    assert not any("Head and Neck Cancer" in v.topic for v in base)
+    assert any("Head and Neck Cancer" in v.topic for v in with_history)
+
+
+def test_images_are_never_looked_up_for_a_patient_from_another_ehr(monkeypatch):
+    from protocoliq import imaging, server
+
+    monkeypatch.setattr(imaging, "studies", lambda _pid: (_ for _ in ()).throw(AssertionError("must not query")))
+    ext = PatientSummary(patient_id="ext-abc", name="Joe SIIM", identifiers=["TCGA-17-Z058"])
+    assert server._patient_studies(ext) == []
+
+
+def test_saved_proposal_is_served_only_for_the_same_order_and_is_labelled(tmp_path, monkeypatch):
+    from protocoliq.engine import recommend as rec
+    from protocoliq.engine.contrast_rules import evaluate_contrast
+    from protocoliq.models import Recommendation
+
+    monkeypatch.setattr(rec, "FALLBACK_DIR", tmp_path)
+    order = ImagingOrder(order_id="o1", patient_id="p1", text="CT abdomen and pelvis with IV contrast", reason="pain")
+    p = PatientSummary(patient_id="p1", name="T", egfr=LabValue(value=80, date=dt.date.today()))
+    saved = rec.RecommendationResult(
+        recommendation=Recommendation(order_id="o1", contrast=evaluate_contrast(p, "iodinated")),
+        passages={}, candidates=rec.Candidates(acr=[], uw=[]), model="m", usage={}, elapsed_ms=1, created_at="2026-12-01T00:00:00")
+    rec.save_fallback(order, saved)
+    aki = p.model_copy(update={"has_acute_kidney_injury": True})
+    hit = rec.load_fallback(order, aki, why="credit balance too low")
+    assert hit and hit.fallback_reason == "credit balance too low"
+    assert hit.recommendation.contrast.decision == "high_risk"  # rules re-run on the record as it is now
+    edited = order.model_copy(update={"reason": "something else entirely"})
+    assert rec.load_fallback(edited, p, why="x") is None
+
+
+def test_an_order_that_already_includes_the_rated_exam_is_kept_not_narrowed():
+    from protocoliq.engine.contrast_rules import order_covers
+    from protocoliq.engine.recommend import suggests_change
+
+    assert order_covers("STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION", "CTA head with IV contrast")
+    assert order_covers("CT ABDOMEN PELVIS W IV CONTRAST", "CT abdomen with IV contrast multiphase")
+    assert not order_covers("CT abdomen without IV contrast", "CT abdomen with IV contrast multiphase")  # contrast differs
+    assert not order_covers("CT chest with IV contrast", "CTA pulmonary arteries with IV contrast")  # a CTA is another exam
+    assert not order_covers("CT abdomen with IV contrast", "CT abdomen and pelvis with IV contrast")  # the order lacks the pelvis
+    # unrated combined order whose parts are rated: keep it
+    assert not suggests_change("STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION", None, False, "CTA head with IV contrast", 9)
+    # rated low, better exam of another kind: change
+    assert suggests_change("CT chest with IV contrast", 2, True, "CTA pulmonary arteries with IV contrast", 9)
+    assert suggests_change("CT abdomen and pelvis with IV contrast", 2, True, "CT abdomen and pelvis without IV contrast", 9)
+    assert not suggests_change("CT head without IV contrast", 9, True, "CT head without IV contrast", 9)
+
+
+def test_sibling_scenarios_take_turns_between_topics():
+    from protocoliq.engine.recommend import gather_candidates
+
+    order = ImagingOrder(order_id="o", patient_id="p", text="CTA head and neck with IV contrast",
+                         reason="Sudden left-sided weakness and slurred speech. Last known well 1 hour ago.")
+    variants, _, _ = gather_candidates(order)
+    assert any(v.topic.startswith("Cerebrovascular Diseases-Stroke") and "suspected acute" in v.text.lower() for v in variants)
+
+
+def test_cds_card_admits_when_the_rating_depends_on_the_scenario(monkeypatch):
+    """Head strike on anticoagulation: keyword search ties the plain trauma scenarios (CT head rated 9) with the
+    vascular-injury ones (rated 5). The card must not tell the clinician to switch to a CTA."""
+    from protocoliq import cds, server
+
+    monkeypatch.setattr(server, "get_patient", lambda _pid: PatientSummary(patient_id="p1", name="T", birth_date=dt.date(1960, 1, 1)))
+    body = {"fhirServer": server.FHIR_BASE_URL, "context": {"patientId": "p1", "draftOrders": {"entry": [{"resource": {
+        "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT head without IV contrast"},
+        "reasonCode": [{"text": "Fall at home with head strike, on anticoagulation. Check for intracranial hemorrhage."}]}}]}}}
+    (card,) = cds._cards(body, "https://piq.example")
+    assert "depending on the exact scenario" in card["extension"]["protocoliq"]["summary"]
+    assert "suggestions" not in card and card["indicator"] == "info"
+    # an unambiguous case still gets its advice
+    body["context"]["draftOrders"]["entry"][0]["resource"].update(
+        code={"text": "CT chest with IV contrast"},
+        reasonCode=[{"text": "Acute shortness of breath, tachycardia. Suspected pulmonary embolism, high pretest probability."}])
+    (card,) = cds._cards(body, "https://piq.example")
+    assert card["suggestions"][0]["label"] == "Change to CTA pulmonary arteries with IV contrast"

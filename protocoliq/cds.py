@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
-import re
 import socket
 from typing import Iterator
 from urllib.parse import urlsplit
@@ -27,11 +26,13 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from protocoliq import config
-from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct
+from protocoliq.engine.contrast_rules import (
+    contrast_agent_for, evaluate_contrast, exam_kind, exam_regions, is_ct, normalize_exam, order_covers,
+)
 from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC, build_patient_summary, order_from_fhir
 from protocoliq.kb.acr import AcrProcedure, AcrVariant
-from protocoliq.kb.search import search_acr, tokenize
-from protocoliq.models import ImagingOrder, PatientSummary
+from protocoliq.kb.search import search_acr_scored, tokenize
+from protocoliq.models import ImagingOrder, PatientSummary, age_years
 
 router = APIRouter()
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
@@ -123,19 +124,16 @@ class HookSource:
 # ---------------------------------------------------------------- deterministic assessment
 
 
-def _kind(exam: str) -> str:
-    m = re.match(r"\s*(ct[a-z]?)\b", exam, re.I)
-    return m.group(1).lower() if m else ""
-
-
 def _phases(exam: str) -> str:
     t = exam.lower()
     return "both" if ("without and with" in t or "with and without" in t) else "without" if "without" in t else "with"
 
 
 def _sim(a: str, b: str) -> float:
-    """How well an order's wording matches an ACR row. CT vs CTA vs CTU, and with / without / both, must agree."""
-    if _kind(a) != _kind(b) or _phases(a) != _phases(b):
+    """How well an order's wording matches an ACR row. CT vs CTA vs CTU, with / without / both, and the body
+    regions covered must all agree: "CT abdomen" is not the row "CT abdomen and pelvis"."""
+    a, b = normalize_exam(a), normalize_exam(b)  # order shorthand ("W/ O", "CT ANGIO") -> ACR wording
+    if exam_kind(a) != exam_kind(b) or _phases(a) != _phases(b) or exam_regions(a) != exam_regions(b):
         return 0.0
     ta, tb = set(tokenize(a)), set(tokenize(b))
     if not ta or not tb:
@@ -143,21 +141,42 @@ def _sim(a: str, b: str) -> float:
     return len(ta & tb) / len(ta | tb)
 
 
+NEAR_TIE = 0.8  # scenarios scoring within this share of the best match are treated as equally likely
+
+
+def _ordered_row(order_text: str, variant: AcrVariant) -> AcrProcedure | None:
+    ct_rows = [r for r in variant.procedures if is_ct(r.procedure)]
+    row = max(ct_rows, key=lambda r: _sim(order_text, r.procedure), default=None)
+    return row if row and _sim(order_text, row.procedure) >= 0.45 else None
+
+
 def quick_assessment(order: ImagingOrder, patient: PatientSummary) -> dict:
-    variants = search_acr(f"{order.text}. {order.reason or ''}", k=1)
-    variant: AcrVariant | None = variants[0] if variants else None
+    """The answer the hook gives in a fraction of a second: rating tables and contrast rules, no model.
+
+    Keyword search cannot always tell one ACR scenario from its neighbour ("acute head trauma" versus "head
+    trauma with suspected arterial injury"), and the same exam can be rated 9 in one and 5 in the other. So the
+    scenarios that score close to the best one are all read: when they disagree on whether the ordered exam is
+    appropriate, the card says the rating depends on the scenario and proposes nothing. It only advises a
+    change when every close scenario points the same way."""
+    age = age_years(patient.birth_date, config.today())
+    found = search_acr_scored(f"{order.text}. {order.reason or ''}", k=6, pediatric=age is not None and age < 18)
+    variant: AcrVariant | None = found[0][0] if found else None
     ordered: AcrProcedure | None = None
     best: AcrProcedure | None = None
+    spread: tuple[int, int] | None = None
     if variant:
+        ordered = _ordered_row(order.text, variant)
         ct_rows = [r for r in variant.procedures if is_ct(r.procedure)]
-        scored = sorted(ct_rows, key=lambda r: -_sim(order.text, r.procedure))
-        if scored and _sim(order.text, scored[0].procedure) >= 0.45:
-            ordered = scored[0]
         best = max((r for r in ct_rows if r.rating is not None), key=lambda r: r.rating or 0, default=None)
+        near = [v for v, score in found if score >= NEAR_TIE * found[0][1]]
+        rated = [r.rating for r in (_ordered_row(order.text, v) for v in near) if r and r.rating is not None]
+        top = ordered.rating if ordered and ordered.rating is not None else None
+        if rated and max(rated) >= 7 and (min(rated) <= 6 or top is None):
+            spread = (min(rated), max(rated))
     contrast = evaluate_contrast(patient, contrast_agent_for(order.text))
     # the better-rated exam may need IV contrast when the order did not: check the patient against that too
-    contrast_best = evaluate_contrast(patient, contrast_agent_for(best.procedure)) if best else None
-    return {"variant": variant, "ordered": ordered, "best": best, "contrast": contrast, "contrast_best": contrast_best}
+    contrast_best = evaluate_contrast(patient, contrast_agent_for(best.procedure)) if best and not spread else None
+    return {"variant": variant, "ordered": ordered, "best": best, "contrast": contrast, "contrast_best": contrast_best, "spread": spread}
 
 
 # ---------------------------------------------------------------- cards
@@ -197,19 +216,31 @@ def _cards(body: dict, base_url: str) -> list[dict]:
         if not internal:  # an external EHR's link must open a real order here
             server.upsert_order(order)
         a = quick_assessment(order, summary)
-        v, ordered, best, contrast = a["variant"], a["ordered"], a["best"], a["contrast"]
+        v, ordered, best, contrast, spread = a["variant"], a["ordered"], a["best"], a["contrast"], a["spread"]
 
         lines, indicator = [], "info"
-        if v and ordered and best and (best.rating or 0) > (ordered.rating or 0) and (ordered.rating or 0) <= 6:
+        covered = bool(best and order_covers(order.text, best.procedure))  # the order already includes the best-rated exam
+        worth = bool(best and (best.rating or 0) >= 7)  # only an exam ACR calls "usually appropriate" is worth proposing
+        if v and spread:  # close scenarios disagree: say so, advise nothing
+            lo, hi = spread
+            summary_line = (f"ACR rates this exam {lo}/9 to {hi}/9 depending on the exact scenario ({v.topic}). "
+                            "ProtocolIQ matches the scenario when the order is signed.")
+        elif v and best and not ordered and covered:
+            summary_line = f"This order includes {best.procedure}, which ACR rates {best.rating}/9 for this scenario."
+        elif v and ordered and best and worth and not covered and (best.rating or 0) > (ordered.rating or 0) and (ordered.rating or 0) <= 6:
             indicator = "warning"
             summary_line = f"ACR rates this {ordered.rating}/9. Consider {best.procedure} ({best.rating}/9)."
-        elif v and best and not ordered:
+        elif v and best and worth and not ordered:
             summary_line = f"Not rated for this scenario. Consider {best.procedure} ({best.rating}/9)."
+        elif v and not ordered:
+            summary_line = "ACR does not rate this exam for the closest scenario. ProtocolIQ matches the scenario when the order is signed."
         elif v and ordered:
             summary_line = f"ACR rates this {ordered.rating}/9 ({ordered.category.lower()})."
         else:
             summary_line = "No matching ACR scenario; open ProtocolIQ for a protocol proposal."
-        if v:
+        if v and spread:
+            lines.append(f"**ACR topic:** {v.topic}. Several of its scenarios fit this wording, and they rate the exam differently.")
+        elif v:
             lines.append(f"**Likely ACR scenario:** {v.topic}, variant {v.number}: {v.text}")
         if contrast.decision == "high_risk":
             indicator = "critical"
@@ -224,7 +255,8 @@ def _cards(body: dict, base_url: str) -> list[dict]:
             lines.append("**Contrast (ACR Manual on Contrast Media):**")
             lines += [f"- {h.message}" + (f" _({h.source})_" if h.source else "") for h in contrast.hits]
         # Suggesting a contrast exam for a patient who should not simply get contrast: say so on the card.
-        suggests_change = bool(best and ordered is not best and (not ordered or (best.rating or 0) > (ordered.rating or 0)))
+        suggests_change = bool(best and worth and not spread and ordered is not best and (not ordered or (best.rating or 0) > (ordered.rating or 0))
+                               and not order_covers(order.text, best.procedure))
         cb = a["contrast_best"]
         if suggests_change and cb and contrast.decision == "not_needed" and cb.decision in ("high_risk", "precautions", "needs_data"):
             note = {"high_risk": "which is high risk for this patient", "precautions": "which needs precautions for this patient",
@@ -262,7 +294,12 @@ def _cards(body: dict, base_url: str) -> list[dict]:
 async def invoke(service_id: str, request: Request):
     if service_id not in {s["id"] for s in SERVICES}:
         raise HTTPException(404, "Unknown service")
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError as e:
+        raise HTTPException(400, "The request body is not valid JSON") from e
+    if not isinstance(body, dict):
+        raise HTTPException(400, "The request body must be a JSON object")
     base = PUBLIC_URL or str(request.base_url).rstrip("/")
     cards = await run_in_threadpool(_cards, body, base)
     return {"cards": cards}

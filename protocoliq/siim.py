@@ -29,6 +29,8 @@ _last_ok = 0.0
 _last_fail = 0.0
 _down_until = 0.0  # after the server stayed unreachable through a full retry cycle: one quick attempt per request
 DOWN_SECONDS = 60
+_denied_until = 0.0  # the server refused the key (expired or revoked): readers go straight to their snapshot for a while
+DENIED_SECONDS = 300
 
 
 def _take_token() -> None:
@@ -62,7 +64,7 @@ def send(client: httpx.Client, method: str, url: str, *, attempts: int = 4, retr
     Returns the last response (the caller checks the status); raises httpx.TransportError only when
     every attempt failed to reach the server.
     """
-    global _last_ok, _last_fail, _down_until
+    global _last_ok, _last_fail, _down_until, _denied_until
     last_exc: httpx.TransportError | None = None
     r: httpx.Response | None = None
     if time.time() < _down_until:
@@ -80,6 +82,7 @@ def send(client: httpx.Client, method: str, url: str, *, attempts: int = 4, retr
             if not retryable:
                 if r.status_code in (401, 403):
                     _last_fail = time.time()  # key expired or revoked
+                    _denied_until = time.time() + DENIED_SECONDS
                 else:
                     _last_ok = time.time()  # the server answered, even if with an error for this request
                 return r
@@ -95,6 +98,11 @@ def send(client: httpx.Client, method: str, url: str, *, attempts: int = 4, retr
         return r
     assert last_exc is not None
     raise last_exc
+
+
+def denied() -> bool:
+    """True for a few minutes after the server refused the key: a snapshot is the answer, asking again is not."""
+    return time.time() < _denied_until
 
 
 def status() -> str:

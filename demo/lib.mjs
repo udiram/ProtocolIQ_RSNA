@@ -114,11 +114,13 @@ export async function open({ record = true, framesDir = path.join(HERE, "frames"
     ctx, page, frames, sleep,
     async start() { if (cdp) await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 }); },
     async stop() {
+      const stoppedAt = Date.now() / 1000; // frame timestamps are epoch seconds
       if (cdp) { await cdp.send("Page.stopScreencast").catch(() => {}); await sleep(300); await pending; }
-      // concat list: each frame lasts until the next one arrives
+      // concat list: each frame lasts until the next one arrives; the last one (a still end card sends no
+      // further frames) lasts until the recording was stopped
       const lines = [];
       for (let i = 0; i < frames.length; i++) {
-        const d = i + 1 < frames.length ? Math.max(0.001, frames[i + 1].t - frames[i].t) : 0.6;
+        const d = i + 1 < frames.length ? Math.max(0.001, frames[i + 1].t - frames[i].t) : Math.min(8, Math.max(0.6, stoppedAt - frames[i].t));
         lines.push(`file '${frames[i].file}'`, `duration ${d.toFixed(4)}`);
       }
       if (frames.length) lines.push(`file '${frames.at(-1).file}'`);

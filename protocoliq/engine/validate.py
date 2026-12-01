@@ -19,14 +19,16 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def check_field(field: CitedField, passages: dict[str, Passage]) -> CitedField:
-    ok = (
-        field.citation_id is not None
-        and field.citation_id in passages
-        and field.quote is not None
-        and len(field.quote.strip()) >= MIN_QUOTE_CHARS
-        and _norm(field.quote) in _norm(passages[field.citation_id].text)
-    )
+def check_field(field: CitedField, passages: dict[str, Passage], label: str | None = None) -> CitedField:
+    """`label` (a setting's name, e.g. "Oral contrast") lets a short value count: "None" alone proves nothing,
+    but "Oral Contrast" followed directly by "None" in the source does."""
+    ok = False
+    if field.citation_id is not None and field.citation_id in passages and field.quote is not None:
+        quote, text = _norm(field.quote), _norm(passages[field.citation_id].text)
+        if len(field.quote.strip()) >= MIN_QUOTE_CHARS:
+            ok = quote in text
+        elif quote and label:
+            ok = f"{_norm(label)} {quote}" in text or f"{_norm(label)}: {quote}" in text
     return field.model_copy(update={"status": "supported" if ok else "unsupported"})
 
 
@@ -35,7 +37,8 @@ CITED_FIELDS = ("acr_topic", "acr_variant", "ordered_rating", "exam", "protocol"
 
 def validate_recommendation(rec: Recommendation, passages: dict[str, Passage]) -> Recommendation:
     updates: dict = {n: check_field(getattr(rec, n), passages) for n in CITED_FIELDS}
-    updates["settings"] = [check_field(s, passages) for s in rec.settings]
+    updates["settings"] = [check_field(s, passages, label=s.value.get("label") if isinstance(s.value, dict) else None)
+                           for s in rec.settings]
     return rec.model_copy(update=updates)
 
 

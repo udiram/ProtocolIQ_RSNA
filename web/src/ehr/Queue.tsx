@@ -94,6 +94,8 @@ export function Queue({ briefs, loading, onOpen }: { briefs: Brief[]; loading: b
                     <td className="px-2 py-3 align-top">
                       <div>{b.order.text}</div>
                       <OrderMeta b={b} />
+                      {/* on a phone the IV contrast column is hidden: keep anything that is not plain OK visible here */}
+                      {d && (d.tone === "risk" || d.tone === "warn") && <Badge tone={d.tone} dot className="mt-1.5 sm:hidden">{d.label}</Badge>}
                     </td>
                     <td className="hidden max-w-[360px] px-2 py-3 align-top text-muted lg:table-cell">{b.order.reason}</td>
                     <td className="px-2 py-3 text-right align-top">

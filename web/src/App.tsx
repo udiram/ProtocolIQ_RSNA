@@ -3,9 +3,10 @@
 //   #/p/:pid/:tab                patient chart (summary | results | imaging | orders)
 //   #/p/:pid/orders/:oid         chart + ProtocolIQ open on that order
 //   #/order/:oid                 deep link (e.g. from an outside EHR's CDS card)
-import { BookOpen, ClipboardList, Lock, Search, Users } from "lucide-react";
+import { BookOpen, ClipboardList, Info, Lock, Search, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Brief, type CensusPatient, type Passage, type RecResult } from "./api";
+import { About } from "./About";
 import { Chart, usePatientContrast, type ChartTab } from "./ehr/Chart";
 import { Queue } from "./ehr/Queue";
 import { Library } from "./ehr/Library";
@@ -14,13 +15,14 @@ import { PIQLogo, PluginPanel } from "./plugin/Plugin";
 import { SourceDrawer } from "./SourceDrawer";
 import { Button, Skeleton, SourceContext, cx, type SourceRequest } from "./ui";
 
-type Route = { view: "queue" } | { view: "library" } | { view: "chart"; pid: string; tab: ChartTab; oid?: string } | { view: "order"; oid: string };
+type Route = { view: "queue" } | { view: "library" } | { view: "about" } | { view: "chart"; pid: string; tab: ChartTab; oid?: string } | { view: "order"; oid: string };
 
 function parse(): Route {
   const h = decodeURIComponent(location.hash.replace(/^#/, ""));
   let m = h.match(/^\/p\/([^/]+)\/orders\/(.+)$/);
   if (m) return { view: "chart", pid: m[1], tab: "orders", oid: m[2] };
   if (h === "/library") return { view: "library" };
+  if (h === "/about") return { view: "about" };
   m = h.match(/^\/p\/([^/]+)(?:\/(summary|results|imaging|orders|ask))?$/);
   if (m) return { view: "chart", pid: m[1], tab: (m[2] as ChartTab) ?? "summary" };
   m = h.match(/^\/order\/(.+)$/);
@@ -29,7 +31,7 @@ function parse(): Route {
 }
 
 function go(r: Route) {
-  location.hash = r.view === "queue" ? "#/queue" : r.view === "library" ? "#/library" : r.view === "order" ? `#/order/${r.oid}`
+  location.hash = r.view === "queue" ? "#/queue" : r.view === "library" ? "#/library" : r.view === "about" ? "#/about" : r.view === "order" ? `#/order/${r.oid}`
     : r.oid ? `#/p/${encodeURIComponent(r.pid)}/orders/${encodeURIComponent(r.oid)}` : `#/p/${encodeURIComponent(r.pid)}/${r.tab}`;
 }
 
@@ -118,7 +120,7 @@ function Census({ patients, active, onPick }: { patients: CensusPatient[] | null
               className={cx("flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors", active === p.id ? "bg-raised ring-1 ring-line-strong" : "hover:bg-white/[0.035]")}>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium">{p.name ?? <Skeleton className="h-3.5 w-24" />}</div>
-                <div className="flex items-center gap-1.5 text-[11.5px] text-subtle">
+                <div className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[11.5px] text-subtle">
                   {p.age != null && <span>{p.age}{sexShort(p.sex)}</span>}
                   <span className={cx("num", TEXT[egfrTone(p.egfr)])}>{p.egfr ? `eGFR ${p.egfr.value.toFixed(0)}` : p.name ? "no eGFR" : ""}</span>
                   {p.contrast_allergy && <span className="text-risk">· contrast allergy</span>}
@@ -207,6 +209,10 @@ export default function App() {
               className={cx("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium", route.view === "library" ? "bg-raised text-fg" : "text-muted hover:text-fg")}>
               <BookOpen className="size-4" /> <span className="hidden sm:inline">Protocol library</span><span className="sm:hidden">Library</span>
             </button>
+            <button onClick={() => go({ view: "about" })}
+              className={cx("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13px] font-medium", route.view === "about" ? "bg-raised text-fg" : "text-muted hover:text-fg")}>
+              <Info className="size-4" /> <span className="hidden sm:inline">Overview</span>
+            </button>
           </nav>
           <div className="ml-auto flex items-center gap-4 text-[12px] text-muted">
             <span className="hidden items-center gap-2 sm:flex" title={fhir === "snapshot" ? "The SIIM server is not answering: patient data comes from the saved snapshot" : "Patient data is read live from the SIIM FHIR R5 server"}>
@@ -224,6 +230,7 @@ export default function App() {
 
           <main className={cx("scroll-thin min-w-0 flex-1", route.view === "library" ? "overflow-hidden" : "overflow-y-auto")}>
             {route.view === "library" && <Library onPassages={addPassages} />}
+            {route.view === "about" && <About />}
             {route.view === "queue" && (
               <Queue briefs={briefs} loading={loading} onOpen={(b) => go({ view: "chart", pid: b.order.patient_id, tab: "orders", oid: b.order.order_id })} />
             )}

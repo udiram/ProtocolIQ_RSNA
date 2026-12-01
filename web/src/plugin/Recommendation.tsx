@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   api, streamRecommendation, type AcrBrief, type Brief, type ContrastDecision, type Partial, type Phase, type ProtocolRef, type RecResult,
 } from "../api";
-import { AGENT, type Tone } from "../format";
+import { AGENT, fmtDate, type Tone } from "../format";
 import { ContrastDetails, ExamDetails, ProtocolDetails, RatingPill } from "../Parts";
 import { Badge, Button, Label, Sheet, cx } from "../ui";
 
@@ -85,7 +85,7 @@ const STEP: Record<string, string> = {
 interface Live {
   step: string;
   started: number;
-  exam?: { ordered: AcrBrief | null; recommended: AcrBrief | null; variant: string | null; contrast: ContrastDecision };
+  exam?: { change: boolean; same: boolean; covers: boolean; ordered: AcrBrief | null; recommended: AcrBrief | null; variant: string | null; contrast: ContrastDecision };
   protocol?: ProtocolRef;
   phases?: Phase[];
   rationale?: string;
@@ -106,11 +106,11 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy }: {
 }) {
   const rec = result.recommendation;
   const exams = [
-    ...(rec.exam.value ? [{ v: rec.exam.value.procedure, r: rec.exam.value.rating, tag: "Recommended" }] : []),
+    ...(rec.exam.value ? [{ v: rec.exam.value.procedure, r: rec.exam.value.rating, tag: rec.change_suggested ? "Recommended" : "Best-rated CT" }] : []),
     ...(rec.exam.value?.procedure !== brief.order.text ? [{ v: brief.order.text, r: rec.ordered_rating.value?.rating ?? null, tag: "As ordered" }] : []),
   ];
   const protos = [rec.protocol.value, ...rec.protocol_alternatives].filter(Boolean) as ProtocolRef[];
-  const [exam, setExam] = useState(exams[0]?.v ?? brief.order.text);
+  const [exam, setExam] = useState(rec.change_suggested && exams[0] ? exams[0].v : brief.order.text);
   const [proto, setProto] = useState<string | null>(protos[0]?.id ?? null);
   const [note, setNote] = useState("");
   const opt = (active: boolean) => cx("flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors", active ? "border-accent/50 bg-accent/[0.06]" : "border-line hover:bg-white/[0.03]");
@@ -183,7 +183,7 @@ export function Recommendation({
       onPartial: (p: Partial) =>
         setLive((l) => {
           if (!l) return l;
-          if (p.kind === "exam") return { ...l, exam: { ordered: p.ordered, recommended: p.recommended, variant: p.variant, contrast: p.contrast } };
+          if (p.kind === "exam") return { ...l, exam: { change: p.change, same: p.ordered_same_exam, covers: p.order_covers_pick, ordered: p.ordered, recommended: p.recommended, variant: p.variant, contrast: p.contrast } };
           if (p.kind === "protocol") { onProtocol(p.protocol); return { ...l, protocol: p.protocol }; }
           if (p.kind === "phases") return { ...l, phases: p.phases };
           return { ...l, rationale: p.text };
@@ -211,7 +211,7 @@ export function Recommendation({
     if (!result) return;
     const rec = result.recommendation;
     const p = [rec.protocol.value, ...rec.protocol_alternatives].find((x) => x?.id === v.protocolId) ?? null;
-    const agent = v.exam === rec.exam.value?.procedure ? rec.contrast.agent : rec.contrast_ordered?.agent ?? "none";
+    const agent = v.exam === brief.order.text ? rec.contrast_ordered?.agent ?? rec.contrast.agent : rec.contrast.agent;
     setApproving(true);
     setError(null);
     try {
@@ -235,12 +235,21 @@ export function Recommendation({
   const protocol = rec ? rec.protocol.value : live?.protocol ?? null;
   const phases = rec ? rec.phases.value ?? [] : live?.phases ?? null;
   const rationale = rec ? rec.rationale : live?.rationale ?? null;
-  const change = rec ? rec.change_suggested : !!(best && (!ordered || (best.rating ?? 0) > (ordered.rating ?? 0)) && best.procedure.toLowerCase() !== brief.order.text.toLowerCase());
+  // decided by the server: one rule for the stream and the result
+  const change = rec ? rec.change_suggested : !!live?.exam?.change;
+  const same = rec ? rec.ordered_same_exam : !!live?.exam?.same;
+  const covers = rec ? rec.order_covers_pick : !!live?.exam?.covers;
 
   const row1: { status: RowStatus; answer: ReactNode; detail?: ReactNode } = best
     ? change
       ? { status: "warn", answer: <>Change to {best.procedure}</>, detail: <>ACR rates it <b className="font-semibold text-fg-2">{best.rating}/9</b>{ordered ? `; the order is rated ${ordered.rating}/9` : "; the order isn't rated for this scenario"}. {scenario}</> }
-      : { status: "ok", answer: <>Keep the order: {best.procedure}</>, detail: <>ACR rates it {best.rating}/9. {scenario}</> }
+      : ordered && same
+        ? { status: "ok", answer: <>Keep the order: {ordered.procedure}</>, detail: <>ACR rates it {ordered.rating}/9. {scenario}</> }
+        // the order is not exactly one rated row (several regions, added perfusion, a protocol-style name): it stays as written
+        : { status: "ok", answer: <>Keep the order as written</>,
+            detail: covers
+              ? <>It includes {best.procedure}, which ACR rates <b className="font-semibold text-fg-2">{best.rating}/9</b>. {scenario}</>
+              : <>ACR rates {(ordered ?? best).procedure} <b className="font-semibold text-fg-2">{(ordered ?? best).rating}/9</b>. {scenario}</> }
     : live?.exam ? { status: "neutral", answer: "No ACR scenario matches this indication", detail: "The exam as ordered is kept; check the choice yourself." }
     : live ? { status: "running", answer: live.step === "model" ? "Choosing the best-rated CT…" : "Finding the ACR scenario…" }
     : rec ? { status: "neutral", answer: "No ACR scenario matches this indication", detail: "The exam as ordered is kept; check the choice yourself." }
@@ -257,9 +266,9 @@ export function Recommendation({
         detail: <>GE #{protocol.ge_numbers.split("/")[0]}{phases && phases.length ? <> · {phaseLine(phases, contrast?.agent ?? "iodinated")}</> : live ? " · reading the phases…" : ""}</> }
     : { status: live ? "running" : "pending", answer: live ? "Picking the UW protocol…" : "Not chosen yet" };
 
-  const unsupported = rec
-    ? [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null) && f.status !== "supported").length
-    : 0;
+  const cited = rec ? [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null)) : [];
+  const unsupported = cited.filter((f) => f.status !== "supported").length;
+  const checked = { all: cited.length, ok: cited.length - unsupported };
   const approved = brief.status === "approved" ? brief.approval : null;
   const secs = live ? ((Date.now() - live.started) / 1000).toFixed(0) : "0";
   const toggle = (n: number) => setOpen((o) => (o === n ? null : n));
@@ -281,6 +290,20 @@ export function Recommendation({
           </button>
         )}
       </div>
+
+      {result?.fallback_reason && !live && (
+        <p className="border-b border-warn/25 bg-warn/[0.06] px-4 py-2.5 text-[12.5px] leading-relaxed text-warn sm:px-5" role="status">
+          The model could not be reached just now, so this is the proposal saved for this order on {fmtDate(result.created_at.slice(0, 10))}.
+          The contrast decision was re-run on the current record. Use “Re-run live” to try again.
+        </p>
+      )}
+      {result && !live && (
+        <p className="border-b border-line px-4 py-2 text-[11.5px] leading-relaxed text-subtle sm:px-5">
+          {result.cached || result.fallback_reason ? "Saved proposal, made" : "Proposed live"} in <span className="num">{(result.elapsed_ms / 1000).toFixed(0)} s</span> by <span className="num">{result.model}</span>, choosing among{" "}
+          <span className="num">{result.candidates.acr.length}</span> ACR scenarios and <span className="num">{result.candidates.uw.length}</span> UW protocols found by search.
+          Contrast by fixed rules. <span className="num">{checked.ok}/{checked.all}</span> quotes found on their cited page.
+        </p>
+      )}
 
       <Row n={1} question="Right exam?" source="ACR Appropriateness Criteria" {...row1} fresh={!!live?.exam} open={open === 1} onToggle={() => toggle(1)}>
         {rec && result && <ExamDetails result={result} />}
@@ -310,7 +333,7 @@ export function Recommendation({
             <CircleCheck className="size-5 text-ok" aria-hidden />
             <div className="min-w-0 flex-1 text-[13px]">
               <div className="font-medium">Approved: {approved.exam}</div>
-              <div className="text-muted">{approved.fhir.ok ? <>Written to FHIR as <span className="num text-fg-2">{approved.fhir.service_request}</span></> : <>Saved here; the FHIR write failed ({approved.fhir.error})</>}</div>
+              <div className="text-muted">{approved.fhir.ok ? <>Written to FHIR as <span className="num text-fg-2">{approved.fhir.service_request}</span></> : <span title={approved.fhir.error}>Saved in ProtocolIQ. The FHIR server did not accept the write, so the order there is unchanged.</span>}</div>
             </div>
             <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={async () => {
               setError(null);
@@ -320,7 +343,7 @@ export function Recommendation({
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2.5">
-            <Button variant="primary" loading={approving} onClick={() => approve({ exam: rec.exam.value?.procedure ?? brief.order.text, protocolId: rec.protocol.value?.id ?? null, note: "" })} icon={<Check className="size-4" />}>
+            <Button variant="primary" loading={approving} onClick={() => approve({ exam: rec.change_suggested && rec.exam.value ? rec.exam.value.procedure : brief.order.text, protocolId: rec.protocol.value?.id ?? null, note: "" })} icon={<Check className="size-4" />}>
               Approve protocol
             </Button>
             <Button variant="outline" onClick={() => setEditOpen(true)} icon={<Pencil className="size-3.5" />}>Edit</Button>

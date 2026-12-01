@@ -24,6 +24,8 @@ _SYN = {  # expand common order shorthand
     "hematochezia": "hematochezia lower gastrointestinal bleeding", "bleed": "bleeding", "bleeding": "bleeding",
     "cholecystitis": "cholecystitis right upper quadrant", "gallbladder": "gallbladder right upper quadrant",
     "dissection": "dissection aortic", "fall": "fall trauma head",
+    "tonsil": "tonsil oropharynx head neck", "pharynx": "pharynx head neck", "nasopharynx": "nasopharynx head neck",
+    "parotid": "parotid salivary head neck", "ams": "altered mental status", "hcc": "hepatocellular carcinoma liver",
 }
 
 
@@ -42,7 +44,10 @@ def _is_pediatric(text: str) -> bool:
 
 @lru_cache(maxsize=1)
 def _acr_index() -> tuple[list[AcrVariant], BM25Okapi]:
-    vs = load_variants()
+    from protocoliq.engine.contrast_rules import is_ct  # imported here: contrast_rules does not need search
+
+    # ProtocolIQ answers "which CT?": a scenario ACR rates no CT for cannot be the answer, so it is not a candidate
+    vs = [v for v in load_variants() if any(is_ct(r.procedure) for r in v.procedures)]
     return vs, BM25Okapi([tokenize(v.search_text()) for v in vs])
 
 
@@ -53,11 +58,34 @@ def _uw_index() -> tuple[list[UwProtocol], BM25Okapi]:
 
 
 def search_acr(query: str, k: int = 8, pediatric: bool = False) -> list[AcrVariant]:
+    return [v for v, _ in search_acr_scored(query, k, pediatric)]
+
+
+def search_acr_scored(query: str, k: int = 8, pediatric: bool = False) -> list[tuple[AcrVariant, float]]:
     vs, bm = _acr_index()
     scores = bm.get_scores(tokenize(query))
     ranked = sorted(range(len(vs)), key=lambda i: -scores[i])
-    out = [vs[i] for i in ranked if scores[i] > 0 and _is_pediatric(vs[i].text) == pediatric]
+    out = [(vs[i], float(scores[i])) for i in ranked if scores[i] > 0 and _is_pediatric(vs[i].text) == pediatric]
     return out[:k]
+
+
+def with_siblings(found: list[AcrVariant], pediatric: bool = False, topics: int = 3, cap: int = 14) -> list[AcrVariant]:
+    """`found`, followed by the other scenarios of its best-matching topics.
+
+    Search ranks scenarios one by one, and a topic's variants differ in a clause ("initial imaging" versus
+    "obtunded, no injury on CT"): the wording of an order often lands on the wrong sibling. Offering the rest
+    of the topic lets the model read its scenarios and pick the one that fits. The top topics take turns, so
+    a long topic cannot use up the room; nothing found is dropped."""
+    vs, _ = _acr_index()
+    have = {v.id for v in found}
+    queues = [[v for v in vs if v.topic_id == tid and v.id not in have and _is_pediatric(v.text) == pediatric]
+              for tid in list(dict.fromkeys(v.topic_id for v in found))[:topics]]
+    out = list(found)
+    while len(out) - len(found) < cap and any(queues):
+        for q in queues:
+            if q and len(out) - len(found) < cap:
+                out.append(q.pop(0))
+    return out
 
 
 # Body region of a CT order -> (protocol-name keywords for that region, routine protocol ids always offered)

@@ -67,6 +67,8 @@ export interface Recommendation {
   ordered_rating: Cited<AcrRow | null>;
   exam: Cited<AcrRow | null>;
   change_suggested: boolean;
+  ordered_same_exam: boolean;
+  order_covers_pick: boolean;
   out_of_scope_note: string | null;
   contrast_ordered: ContrastDecision | null;
   contrast: ContrastDecision;
@@ -95,6 +97,8 @@ export interface RecResult {
   elapsed_ms: number;
   cached: boolean;
   created_at: string;
+  /** Set when the live run failed and this saved proposal is shown instead. */
+  fallback_reason?: string | null;
 }
 
 export interface Order {
@@ -224,6 +228,7 @@ export const api = {
   approve: (id: string, body: Record<string, unknown>) =>
     req<ApprovalRecord>(`/api/orders/${encodeURIComponent(id)}/approve`, { method: "POST", body: JSON.stringify(body) }),
   unapprove: (id: string) => req<{ ok: boolean }>(`/api/orders/${encodeURIComponent(id)}/approve`, { method: "DELETE" }),
+  about: () => req<AboutInfo>("/api/about"),
   status: () => req<{ fhir: "live" | "snapshot" | "unknown"; server: string; today: string }>("/api/status"),
   census: () => req<CensusPatient[]>("/api/census"),
   patientOrders: (pid: string) => req<Brief[]>(`/api/patients/${encodeURIComponent(pid)}/orders`),
@@ -253,6 +258,18 @@ export const api = {
 };
 
 export const FHIR_BASE = "https://hackathon.siim.org/fhir";
+
+export interface AboutInfo {
+  acr_topics: number;
+  acr_scenarios: number;
+  acr_ct_rows: number;
+  uw_protocols: number;
+  contrast_rules: number;
+  orders: number;
+  eval: { correct: number; total: number; cited: number; median_seconds: number | null; ran?: string | null } | null;
+  cds_discovery: string;
+  fhir_server: string;
+}
 
 export interface CensusPatient {
   id: string;
@@ -304,7 +321,7 @@ export interface ScanProgram {
 }
 
 export type Partial =
-  | { kind: "exam"; topic: string | null; variant: string | null; ordered: AcrBrief | null; recommended: AcrBrief | null; contrast: ContrastDecision }
+  | { kind: "exam"; change: boolean; ordered_same_exam: boolean; order_covers_pick: boolean; topic: string | null; variant: string | null; ordered: AcrBrief | null; recommended: AcrBrief | null; contrast: ContrastDecision }
   | { kind: "protocol"; protocol: ProtocolRef }
   | { kind: "phases"; phases: Phase[] }
   | { kind: "rationale"; text: string };

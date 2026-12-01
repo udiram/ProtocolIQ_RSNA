@@ -12,6 +12,7 @@ redistribution, so only this script goes in the repo.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from functools import lru_cache
@@ -47,6 +48,14 @@ TOPICS: dict[int, str] = {
 }
 
 
+# The rest of ACR's adult panels (neurologic, musculoskeletal, gyn, more thoracic / vascular / GI / GU ...), so an
+# order outside the first 70 topics still finds its scenario. Ids and panel names only; the pages are fetched.
+MORE_TOPICS: dict[int, str] = {
+    int(k): v for k, v in json.loads(Path(__file__).with_name("acr_topics.json").read_text())["topics"].items()
+}
+ALL_TOPICS: dict[int, str] = {**MORE_TOPICS, **TOPICS}
+
+
 class AcrProcedure(BaseModel):
     procedure: str
     category: str  # Usually appropriate | May be appropriate | Usually not appropriate
@@ -76,7 +85,7 @@ def _cache_path(topic_id: int) -> Path:
     return CORPUS_DIR / "acr" / f"{topic_id}.html"
 
 
-def fetch(topics: dict[int, str] = TOPICS, delay_s: float = 1.0) -> None:
+def fetch(topics: dict[int, str] = ALL_TOPICS, delay_s: float = 1.0) -> None:
     """Download any appendix page not already cached. One request per second."""
     out = CORPUS_DIR / "acr"
     out.mkdir(parents=True, exist_ok=True)
@@ -154,9 +163,27 @@ def _load(topics: dict[int, str]) -> list[AcrVariant]:
     return out
 
 
+PARSED = CORPUS_DIR / "acr" / "_variants.json"  # parsed tables, so a start does not re-read 230 HTML pages
+
+
 @lru_cache(maxsize=1)
 def _load_default() -> tuple[AcrVariant, ...]:
-    return tuple(_load(TOPICS))
+    pages = sorted(p for p in (_cache_path(t) for t in ALL_TOPICS) if p.exists())
+    stamp = f"{len(pages)}:{sum(p.stat().st_size for p in pages)}"  # sizes, not times: a deploy copies the files
+    try:
+        saved = json.loads(PARSED.read_text())
+        if saved.get("stamp") == stamp:
+            return tuple(AcrVariant.model_validate(v) for v in saved["variants"])
+    except (OSError, ValueError):
+        pass
+    variants = _load(ALL_TOPICS)
+    try:
+        tmp = PARSED.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"stamp": stamp, "variants": [v.model_dump() for v in variants]}))
+        tmp.replace(PARSED)
+    except OSError:
+        pass  # read-only corpus: parse on every start
+    return tuple(variants)
 
 
 def to_passages(variants: list[AcrVariant]) -> list[Passage]:

@@ -45,6 +45,39 @@ def normalize_exam(exam: str | None) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+_REGIONS = {"head": "head", "brain": "head", "neck": "neck", "chest": "chest", "thorax": "chest", "abdomen": "abdomen",
+            "abd": "abdomen", "pelvis": "pelvis", "spine": "spine", "cervical": "cervical spine", "lumbar": "lumbar spine",
+            "sacrum": "sacrum", "extremity": "extremity", "heart": "heart", "coronary": "heart"}
+
+
+def exam_kind(exam: str | None) -> str:
+    """ct / cta / ctu ..., wherever it stands in the wording ("STROKE CODE- CT ANGIO ..." is a CTA)."""
+    m = CT_RE.search(normalize_exam(exam))
+    return m.group(0).lower() if m else ""
+
+
+def exam_regions(exam: str | None) -> frozenset[str]:
+    return frozenset(_REGIONS[t] for t in re.findall(r"[a-z]+", normalize_exam(exam)) if t in _REGIONS)
+
+
+def order_covers(order_text: str | None, procedure: str | None) -> bool:
+    """True when the order already includes this exam: same kind of CT, same contrast, and every body region of
+    the exam is in the order. "CTA head and neck with perfusion" covers "CTA head with IV contrast", and
+    "CT abdomen pelvis with contrast" covers "CT abdomen with IV contrast multiphase" (the phases are the
+    protocol's business). Narrowing such an order to the single rated row would drop anatomy that was asked for."""
+    want = exam_regions(procedure)
+    return (bool(want) and want <= exam_regions(order_text) and exam_kind(order_text) == exam_kind(procedure)
+            and contrast_agent_for(order_text) == contrast_agent_for(procedure))
+
+
+def same_exam(order_text: str | None, procedure: str | None) -> bool:
+    """True when the order and an ACR row name the same exam for certain: same kind of CT, same contrast, the
+    same body regions, and both name their regions. Anything less sure is shown as "the order as written"."""
+    a, b = exam_regions(order_text), exam_regions(procedure)
+    return (bool(a) and a == b and exam_kind(order_text) == exam_kind(procedure)
+            and contrast_agent_for(order_text) == contrast_agent_for(procedure))
+
+
 def contrast_agent_for(exam: str | None) -> ContrastAgent:
     """Whether a CT exam uses IV iodinated contrast, from its ACR/order wording."""
     t = normalize_exam(exam)

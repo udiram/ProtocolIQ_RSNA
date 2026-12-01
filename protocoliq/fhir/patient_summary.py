@@ -205,6 +205,7 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
         has_acute_kidney_injury=any(t in cond_text for t in AKI_TERMS),
         prior_imaging=sorted((_prior_study(s) for s in studies_raw), key=lambda s: s.date or dt.date.min, reverse=True),
         mrn=_mrn(patient),
+        identifiers=list(dict.fromkeys(i["value"] for i in patient.get("identifier", []) if i.get("value"))),
         weight_kg=weight_kg, height_cm=height_cm, bmi=bmi_v, weight_date=weight.date if weight else None,
     )
 
