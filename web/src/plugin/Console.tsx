@@ -1,9 +1,12 @@
 // "Scanner setup": the chosen UW protocol laid out the way a CT console organises it (task list +
 // settings collections), with a guided checklist. Every value links to its manual page.
 import { BookOpen, Check, FileStack, Loader2, MonitorCog, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Leaf, type LeafMap, type Passage, type ProtocolRef, type ScanProgram } from "../api";
 import { Button, Label, Sheet, Skeleton, cx, useOpenSource } from "../ui";
+
+/** "None", "N/A" and the like are real answers on the console but noise in a sentence. */
+const said = (v: string | undefined) => (v && !/^(none|no|n\/?a|not applicable|-+)\.?$/i.test(v.trim()) ? v : undefined);
 
 const UW_DOC = "UW/GE CT Protocols, Revolution Apex Elite, Version 11 (2025)";
 const UW_URL = "https://uwmadison.box.com/s/6lptomuvfrtfe6a260xfn5uku56bhcl9";
@@ -13,27 +16,26 @@ const leaf = (m: LeafMap | undefined, k: string): Leaf | undefined => {
   return v && typeof v === "object" && v.value ? v : undefined;
 };
 
-/* ---------------------------------------------------------------- one console field */
+/* ---------------------------------------------------------------- console fields */
 
-function Field({ label, l, proto, register }: { label: string; l?: Leaf; proto: ProtocolRef; register: (p: Passage) => void }) {
+type Register = (p: Passage) => void;
+
+/** Opens the manual page a value came from, with the value highlighted. */
+function useShowPage(proto: ProtocolRef | null, register: Register) {
   const open = useOpenSource();
-  if (!l) {
-    return (
-      <div className="flex items-baseline justify-between gap-3 py-1.5">
-        <span className="text-[12.5px] text-subtle">{label}</span>
-        <span className="text-[12px] text-subtle/70">not stated</span>
-      </div>
-    );
-  }
-  const show = () => {
+  return (l: Leaf, title?: string) => {
+    if (!proto) return;
     const pid = `uw:${proto.id}:p${l.page}`;
     register({ id: pid, doc: UW_DOC, section: proto.name, page: l.page, url: UW_URL, text: "" });
-    open({ passageId: pid, quote: l.value.length >= 4 ? l.value : null, status: l.verified ? "supported" : "unsupported", title: label });
+    open({ passageId: pid, quote: l.value.length >= 4 ? l.value : null, status: l.verified ? "supported" : "unsupported", title });
   };
+}
+
+function Field({ label, l, onShow }: { label: string; l: Leaf; onShow: (l: Leaf, title?: string) => void }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1.5">
       <span className="shrink-0 text-[12.5px] text-muted">{label}</span>
-      <button onClick={show} className="group flex min-w-0 cursor-pointer items-baseline gap-2 text-right" title={l.verified ? `From UW manual p.${l.page}` : `Not found on p.${l.page}: check the page`}>
+      <button onClick={() => onShow(l, label)} className="group flex min-w-0 cursor-pointer items-baseline gap-2 text-right" title={l.verified ? `From UW manual p.${l.page}` : `Not found on p.${l.page}: check the page`}>
         <span className="num min-w-0 border-b border-dashed border-line-strong text-[13px] text-fg group-hover:border-accent group-hover:text-accent">{l.value}</span>
         <span className={cx("num shrink-0 rounded px-1 text-[10.5px]", l.verified ? "bg-accent/10 text-accent" : "bg-warn/15 text-warn")}>
           {l.verified ? "" : "check "}p.{l.page}
@@ -43,58 +45,54 @@ function Field({ label, l, proto, register }: { label: string; l?: Leaf; proto: 
   );
 }
 
-function Collection({ title, children }: { title: string; children: ReactNode }) {
+/** One console collection. Fields the manual states are listed; the ones it leaves out are named in one quiet line. */
+function Collection({ title, map, fields, onShow }: { title: string; map: LeafMap | undefined; fields: [string, string][]; onShow: (l: Leaf, title?: string) => void }) {
+  const stated = fields.filter(([k]) => leaf(map, k));
+  const missing = fields.filter(([k]) => !leaf(map, k)).map(([, label]) => label);
   return (
     <div className="border-b border-line px-4 py-3 last:border-b-0">
       <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-fg-2">
         <span className="size-1.5 rounded-full bg-accent/70" aria-hidden />
         {title}
       </div>
-      <div className="divide-y divide-line/50">{children}</div>
+      {stated.length > 0 && <div className="divide-y divide-line/50">{stated.map(([k, label]) => <Field key={k} label={label} l={leaf(map, k)!} onShow={onShow} />)}</div>}
+      {missing.length > 0 && (
+        <p className="py-1 text-[12px] text-subtle">
+          {stated.length ? "Not stated on these pages: " : "The manual leaves this to the site default: "}{missing.join(", ").toLowerCase()}.
+        </p>
+      )}
     </div>
   );
 }
 
-function Table({ rows, cols, proto, register }: { rows: LeafMap[]; cols: [string, string][]; proto: ProtocolRef; register: (p: Passage) => void }) {
-  const open = useOpenSource();
+/** Recons and reformats: one card per row, because a seven-column table does not fit a docked panel. */
+function Cards({ rows, cols, onShow }: { rows: LeafMap[]; cols: [string, string][]; onShow: (l: Leaf, title?: string) => void }) {
   if (!rows.length) return <p className="px-4 py-3 text-[13px] text-subtle">None listed for this protocol.</p>;
   return (
-    <div className="scroll-thin overflow-x-auto">
-      <table className="w-full min-w-[520px] text-left text-[12.5px]">
-        <thead>
-          <tr className="border-b border-line text-subtle">
-            <th className="px-3 py-2 font-medium">Name</th>
-            {cols.map(([, h]) => <th key={h} className="px-2 py-2 font-medium">{h}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i} className="border-b border-line/60 last:border-b-0">
-              <td className="px-3 py-2 text-fg-2">{typeof r.name === "string" ? r.name : (r.name as Leaf)?.value}</td>
-              {cols.map(([k]) => {
-                const l = leaf(r, k);
-                return (
-                  <td key={k} className="px-2 py-2">
-                    {l ? (
-                      <button
-                        onClick={() => {
-                          const pid = `uw:${proto.id}:p${l.page}`;
-                          register({ id: pid, doc: UW_DOC, section: proto.name, page: l.page, url: UW_URL, text: "" });
-                          open({ passageId: pid, quote: l.value.length >= 4 ? l.value : null, status: l.verified ? "supported" : "unsupported" });
-                        }}
-                        className={cx("num cursor-pointer border-b border-dashed hover:text-accent", l.verified ? "border-line-strong text-fg" : "border-warn/60 text-warn")}
-                      >
-                        {l.value}
-                      </button>
-                    ) : <span className="text-subtle/60">—</span>}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className="divide-y divide-line">
+      {rows.map((r, i) => {
+        const name = typeof r.name === "string" ? r.name : (r.name as Leaf)?.value;
+        const cells = cols.map(([k, h]) => [h, leaf(r, k)] as const).filter(([, l]) => l);
+        return (
+          <li key={i} className="px-4 py-3">
+            <div className="text-[13px] font-medium text-fg">{name}</div>
+            <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+              {cells.map(([h, l]) => (
+                <div key={h} className="min-w-0">
+                  <dt className="text-[11px] text-subtle">{h}</dt>
+                  <dd>
+                    <button onClick={() => onShow(l!, `${name} · ${h}`)} title={l!.verified ? `From UW manual p.${l!.page}` : `Not found on p.${l!.page}: check the page`}
+                      className={cx("num max-w-full cursor-pointer border-b border-dashed text-left text-[12.5px] hover:border-accent hover:text-accent", l!.verified ? "border-line-strong text-fg" : "border-warn/60 text-warn")}>
+                      {l!.value}
+                    </button>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -132,6 +130,7 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
   const [task, setTask] = useState("patient");
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pagesOpen, setPagesOpen] = useState(false);
+  const show = useShowPage(protocol, register);
   const [started, setStarted] = useState(Date.now());
   const [, tick] = useState(0);
 
@@ -173,12 +172,12 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
 
   const steps = useMemo(() => {
     if (!prog || !protocol) return {} as Record<string, string>;
-    const v = (m: LeafMap, k: string) => leaf(m, k)?.value;
+    const v = (m: LeafMap, k: string) => said(leaf(m, k)?.value);
     const join = (...xs: (string | false | undefined)[]) => xs.filter(Boolean).join(" · ");
     const out: Record<string, string> = {};
     const pos = join(v(prog.patient, "position"), v(prog.patient, "orientation"), v(prog.patient, "arms"), v(prog.patient, "landmark") && `landmark ${v(prog.patient, "landmark")}`);
     const prep = join(v(prog.prep, "oral_contrast"), v(prog.prep, "pre_scan_instructions"));
-    out.patient = [`Select “${protocol.name}” (GE #${protocol.ge_numbers.split("/")[0]}) in the UW protocol tree.`, pos && `Position: ${pos}.`, prep && `Prep: ${prep}`].filter(Boolean).join(" ");
+    out.patient = [`Select “${protocol.name}” (GE #${protocol.ge_numbers.split("/")[0]}) in the UW protocol tree.`, pos ? `Position: ${pos}.` : "Position the patient as usual for this region.", prep ? `Prep: ${prep}.` : "No oral contrast or special prep."].join(" ");
     out.scout = `Acquire the scout: ${join(v(prog.scout, "views"), v(prog.scout, "kv") && `${v(prog.scout, "kv")} kV`, v(prog.scout, "ma") && `${v(prog.scout, "ma")} mA`, v(prog.scout, "range")) || "as set in the protocol"}.`;
     groups.forEach(({ g }, i) => {
       out[`g${i}`] = `Prescribe ${join(v(g, "start_location") && `from ${v(g, "start_location")}`, v(g, "end_location") && `to ${v(g, "end_location")}`) || "the range"}; check timing${v(g, "timing") ? ` (${v(g, "timing")})` : ""}, kV/mA and coverage speed.`;
@@ -210,7 +209,6 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
   }
 
   const g = task.startsWith("g") ? groups[Number(task.slice(1))]?.g : undefined;
-  const F = (label: string, m: LeafMap | undefined, k: string) => <Field key={k} label={label} l={leaf(m, k)} proto={protocol} register={register} />;
   const doneCount = tasks.filter((t) => done.has(t.key)).length;
   const taskIndex = Math.max(0, tasks.findIndex((t) => t.key === task));
 
@@ -262,28 +260,28 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
             <span className="text-[11px] text-subtle">Dashed = console field · click to see the page</span>
           </div>
           {task === "patient" && (<>
-            <Collection title="Patient position">{F("Position", prog.patient, "position")}{F("Orientation", prog.patient, "orientation")}{F("Landmark", prog.patient, "landmark")}{F("Arms", prog.patient, "arms")}</Collection>
-            <Collection title="Prep">{F("Oral contrast", prog.prep, "oral_contrast")}{F("Pre-scan", prog.prep, "pre_scan_instructions")}</Collection>
+            <Collection title="Patient position" map={prog.patient} onShow={show} fields={[["position", "Position"], ["orientation", "Orientation"], ["landmark", "Landmark"], ["arms", "Arms"]]} />
+            <Collection title="Prep" map={prog.prep} onShow={show} fields={[["oral_contrast", "Oral contrast"], ["pre_scan_instructions", "Pre-scan"]]} />
           </>)}
           {task === "scout" && (
-            <Collection title="Scout">{F("Views", prog.scout, "views")}{F("Range", prog.scout, "range")}{F("kV", prog.scout, "kv")}{F("mA", prog.scout, "ma")}</Collection>
+            <Collection title="Scout" map={prog.scout} onShow={show} fields={[["views", "Views"], ["range", "Range"], ["kv", "kV"], ["ma", "mA"]]} />
           )}
           {g && (<>
-            <Collection title="Anatomy selection">{F("Start", g, "start_location")}{F("End", g, "end_location")}{F("SFOV", g, "sfov")}</Collection>
-            <Collection title="Timing">{F("Delay / trigger", g, "timing")}{F("Breath hold", g, "breath_hold")}</Collection>
-            <Collection title="kV and mA control">{F("kV", g, "kv")}{F("mA control", g, "ma_control")}{F("Noise index", g, "noise_index")}</Collection>
-            <Collection title="Scan type & coverage speed">{F("Scan type", g, "scan_type")}{F("Detector coverage", g, "detector_coverage")}{F("Pitch", g, "pitch")}{F("Rotation time", g, "rotation_time")}</Collection>
+            <Collection title="Anatomy selection" map={g} onShow={show} fields={[["start_location", "Start"], ["end_location", "End"], ["sfov", "SFOV"]]} />
+            <Collection title="Timing" map={g} onShow={show} fields={[["timing", "Delay / trigger"], ["breath_hold", "Breath hold"]]} />
+            <Collection title="kV and mA control" map={g} onShow={show} fields={[["kv", "kV"], ["ma_control", "mA control"], ["noise_index", "Noise index"]]} />
+            <Collection title="Scan type & coverage speed" map={g} onShow={show} fields={[["scan_type", "Scan type"], ["detector_coverage", "Detector coverage"], ["pitch", "Pitch"], ["rotation_time", "Rotation time"]]} />
           </>)}
           {task === "contrast" && (
-            <Collection title="Contrast">{F("Agent", prog.contrast, "agent")}{F("Concentration", prog.contrast, "concentration")}{F("Volume", prog.contrast, "volume")}{F("Rate", prog.contrast, "rate")}{F("Injector program", prog.contrast, "injector_program")}{F("Saline flush", prog.contrast, "saline_flush")}</Collection>
+            <Collection title="Contrast" map={prog.contrast} onShow={show} fields={[["agent", "Agent"], ["concentration", "Concentration"], ["volume", "Volume"], ["rate", "Rate"], ["injector_program", "Injector program"], ["saline_flush", "Saline flush"]]} />
           )}
           {task === "recons" && (
-            <Table rows={prog.recons} proto={protocol} register={register}
-              cols={[["dfov", "DFOV"], ["recon_type", "Kernel"], ["ww_wl", "WW/WL"], ["asir_v", "ASiR-V"], ["slice_thickness", "Thick"], ["interval", "Interval"], ["matrix_or_option", "Option"]]} />
+            <Cards rows={prog.recons} onShow={show}
+              cols={[["dfov", "DFOV"], ["recon_type", "Kernel"], ["ww_wl", "WW/WL"], ["asir_v", "ASiR-V"], ["slice_thickness", "Thickness"], ["interval", "Interval"], ["matrix_or_option", "Option"]]} />
           )}
           {task === "reformats" && (
-            <Table rows={prog.reformats} proto={protocol} register={register}
-              cols={[["source", "Source"], ["method", "Method"], ["rendering", "Render"], ["ww_wl", "WW/WL"], ["slice_thickness", "Thick"], ["interval", "Interval"], ["orientation", "Plane"]]} />
+            <Cards rows={prog.reformats} onShow={show}
+              cols={[["source", "Source"], ["method", "Method"], ["rendering", "Rendering"], ["ww_wl", "WW/WL"], ["slice_thickness", "Thickness"], ["interval", "Interval"], ["orientation", "Plane"]]} />
           )}
           <div className="flex justify-end border-t border-line px-4 py-3">
             <Button size="sm" variant={taskIndex === tasks.length - 1 ? "primary" : "outline"} onClick={() => {

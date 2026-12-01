@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from protocoliq import config
 from protocoliq.kb.contrast_manual import DOC as MANUAL, load_rule_passages, passage_id
 from protocoliq.models import ContrastAgent, ContrastDecision, ContrastDecisionKind, PatientSummary, RuleHit
 
@@ -60,7 +61,7 @@ def contrast_agent_for(exam: str | None) -> ContrastAgent:
 
 def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", today: dt.date | None = None) -> ContrastDecision:
     """Rules for IV iodinated contrast (CT). agent="none" -> the exam uses no IV contrast."""
-    today = today or dt.date.today()
+    today = today or config.today()
     passages, quotes, _missing = load_rule_passages()
     hits: list[RuleHit] = []
     decision: ContrastDecisionKind = "ok"

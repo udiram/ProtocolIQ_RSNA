@@ -44,4 +44,6 @@ export interface SeriesMeta {
   pixel_spacing: number[] | null;
   slice_thickness: number | null;
   slices: { instance: string; frame: number; slope: number; intercept: number }[];
+  /** A report stored as a PDF inside a DICOM object: each "slice" is a page. */
+  document?: boolean;
 }

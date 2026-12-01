@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -19,3 +21,15 @@ DATA_DIR = ROOT / "data"  # built index, extracted cards, FHIR snapshot (gitigno
 UW_MANUAL_PDF = CORPUS_DIR / "Apex_Elite_Manual_V11.pdf"
 UW_MANUAL_URL = "https://uwmadison.box.com/s/6lptomuvfrtfe6a260xfn5uku56bhcl9"
 UW_MANUAL_NAME = "UW/GE CT Protocols, Revolution Apex Elite, Version 11 (2025)"
+
+# The hospital's clock. Hosts usually run in UTC; "today", order times and lab ages follow this zone instead,
+# so an evening order is not dated tomorrow.
+APP_TZ = ZoneInfo(os.environ.get("APP_TZ", "America/Chicago"))
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(APP_TZ)
+
+
+def today() -> dt.date:
+    return now().date()

@@ -23,15 +23,16 @@ from typing import Any, Callable
 import anthropic
 from pydantic import BaseModel
 
+from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
 from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct, normalize_exam
 from protocoliq.engine.validate import validate_recommendation
 from protocoliq.kb.acr import AcrVariant, to_passages
 from protocoliq.kb.contrast_manual import load_rule_passages
 from protocoliq.kb.search import for_weight, search_acr, search_uw
-from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, page_text, protocol_passages
+from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, protocol_passages
 from protocoliq.models import (
-    AcrRow, CitedField, ImagingOrder, Passage, PatientSummary, Phase, ProtocolRef, Recommendation,
+    AcrRow, CitedField, ImagingOrder, Passage, PatientSummary, Phase, ProtocolRef, Recommendation, age_years,
 )
 
 PROMPT_VERSION = "7-ct-weight"
@@ -197,7 +198,7 @@ def gather_candidates(order: ImagingOrder, pediatric: bool = False, weight_lb: f
 
 
 def _age(p: PatientSummary, today: dt.date) -> str:
-    return f"{(today - p.birth_date).days // 365} y" if p.birth_date else "unknown age"
+    return f"{age_years(p.birth_date, today)} y" if p.birth_date else "unknown age"
 
 
 def body_size(p: PatientSummary) -> str:
@@ -232,6 +233,8 @@ def cache_key(order: ImagingOrder, patient: PatientSummary) -> str:
         "pid": patient.patient_id, "egfr": patient.egfr.model_dump(mode="json") if patient.egfr else None,
         "weight": patient.weight_kg, "priority": order.priority,
         "allergies": [a.substance for a in patient.allergies],
+        # anything that changes the contrast decision the model is shown must change the key
+        "kidney": [patient.on_dialysis, patient.has_acute_kidney_injury, patient.on_metformin],
     }, sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:20]
 
@@ -240,10 +243,20 @@ def load_cached(order: ImagingOrder, patient: PatientSummary) -> RecommendationR
     f = CACHE_DIR / f"{cache_key(order, patient)}.json"
     if not f.exists():
         return None
-    r = RecommendationResult.model_validate_json(f.read_text())
-    r.recommendation.order_id = order.order_id
-    r.recommendation.settings = [x for x in r.recommendation.settings if x.citation_id]
-    r.recommendation = validate_recommendation(r.recommendation, r.passages)  # re-check with the current validator
+    try:
+        r = RecommendationResult.model_validate_json(f.read_text())
+    except ValueError:  # half-written or from an older schema: run it again
+        return None
+    rec = r.recommendation
+    rec.order_id = order.order_id
+    rec.settings = [x for x in rec.settings if x.citation_id]
+    # Contrast is decided by fixed rules, so it is never served stale: re-run it on today's record
+    # (an eGFR that was 20 days old when the proposal was saved may be past the recency limit now).
+    today = config.today()
+    exam = rec.exam.value["procedure"] if isinstance(rec.exam.value, dict) else order.text
+    rec.contrast = evaluate_contrast(patient, contrast_agent_for(exam), today=today)
+    rec.contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today)
+    r.recommendation = validate_recommendation(rec, r.passages)  # re-check with the current validator
     return r.model_copy(update={"cached": True})
 
 
@@ -328,7 +341,7 @@ def recommend(
     on_protocol: Callable[[UwProtocol], None] | None = None,
 ) -> RecommendationResult:
     t0 = time.monotonic()
-    today = today or dt.date.today()
+    today = today or config.today()
     emit = emit or (lambda _e, _d: None)
 
     if use_cache and (hit := load_cached(order, patient)):
@@ -336,7 +349,8 @@ def recommend(
         return hit
 
     client = client or anthropic.Anthropic()
-    pediatric = bool(patient.birth_date and (today - patient.birth_date).days < 18 * 365)
+    age = age_years(patient.birth_date, today)
+    pediatric = age is not None and age < 18
 
     contrast_iod = evaluate_contrast(patient, "iodinated", today=today)
     emit("stage", {"step": "contrast", "label": "Applied ACR contrast rules"})
@@ -400,7 +414,10 @@ def recommend(
         elapsed_ms=int((time.monotonic() - t0) * 1000), created_at=dt.datetime.now(dt.UTC).isoformat(),
     )
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    (CACHE_DIR / f"{cache_key(order, patient)}.json").write_text(result.model_dump_json())
+    out = CACHE_DIR / f"{cache_key(order, patient)}.json"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(result.model_dump_json())
+    tmp.replace(out)
     return result
 
 

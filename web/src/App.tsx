@@ -93,6 +93,12 @@ const TEXT = { ok: "text-ok", warn: "text-warn", risk: "text-risk", info: "text-
 function Census({ patients, active, onPick }: { patients: CensusPatient[] | null; active: string | null; onPick: (pid: string) => void }) {
   const [q, setQ] = useState("");
   const list = useMemo(() => (patients ?? []).filter((p) => !q || (p.name ?? "").toLowerCase().includes(q.toLowerCase())), [patients, q]);
+  const listRef = useRef<HTMLUListElement>(null);
+  const known = !!patients?.some((p) => p.id === active);
+  // keep the open patient in view (deep links and queue rows can open someone far down the list)
+  useEffect(() => {
+    if (active && known) listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [active, known]);
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-2.5 px-3 pb-2 pt-4">
@@ -103,8 +109,9 @@ function Census({ patients, active, onPick }: { patients: CensusPatient[] | null
             className="h-8 w-full rounded-lg border border-line bg-white/[0.02] pl-8 pr-2 text-[13px] placeholder:text-subtle focus:border-line-strong focus:outline-none" />
         </label>
       </div>
-      <ul className="scroll-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
+      <ul ref={listRef} className="scroll-thin min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
         {!patients && [0, 1, 2, 3, 4, 5].map((i) => <li key={i} className="px-2 py-2"><Skeleton className="h-9" /></li>)}
+        {patients && !list.length && <li className="px-3 py-6 text-center text-[12.5px] text-subtle">No patient matches “{q}”.</li>}
         {list.map((p) => (
           <li key={p.id}>
             <button onClick={() => onPick(p.id)} aria-current={active === p.id ? "true" : undefined}
@@ -135,6 +142,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [source, setSource] = useState<SourceRequest | null>(null);
   const [passages, setPassages] = useState<Record<string, Passage>>({});
+  const [fhir, setFhir] = useState<"live" | "snapshot" | "unknown">("unknown");
   const cache = useRef(new Map<string, RecResult>());
   const polls = useRef(0);
 
@@ -142,6 +150,7 @@ export default function App() {
     try {
       const [c, b] = await Promise.all([api.census(), api.orders()]);
       setCensus(c); setBriefs(b); setAuth("in");
+      api.status().then((s) => setFhir(s.fhir)).catch(() => {});
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuth("out");
     } finally { setLoading(false); }
@@ -200,7 +209,9 @@ export default function App() {
             </button>
           </nav>
           <div className="ml-auto flex items-center gap-4 text-[12px] text-muted">
-            <span className="hidden items-center gap-2 sm:flex"><span className="size-1.5 rounded-full bg-ok" /> SIIM FHIR R5</span>
+            <span className="hidden items-center gap-2 sm:flex" title={fhir === "snapshot" ? "The SIIM server is not answering: patient data comes from the saved snapshot" : "Patient data is read live from the SIIM FHIR R5 server"}>
+              <span className={cx("size-1.5 rounded-full", fhir === "snapshot" ? "bg-warn" : "bg-ok")} /> SIIM FHIR R5{fhir === "snapshot" ? " · snapshot" : fhir === "live" ? " · live" : ""}
+            </span>
             <span className="hidden items-center gap-2 rounded-full border border-accent/30 bg-accent/[0.06] px-2.5 py-1 text-accent md:flex"><PIQLogo size={14} /> ProtocolIQ connected</span>
             <span className="hidden lg:inline">Dr. Demo · Radiology</span>
           </div>
@@ -221,7 +232,8 @@ export default function App() {
                 onTab={(t) => go({ view: "chart", pid: route.pid, tab: t })}
                 onPassages={addPassages}
                 onOpenOrder={(o) => go({ view: "chart", pid: route.pid, tab: "orders", oid: o })}
-                onSigned={(b) => { setBriefs((all) => [b, ...all]); load(); go({ view: "chart", pid: route.pid, tab: "orders", oid: b.order.order_id }); }} />
+                onSigned={(b) => { setBriefs((all) => [b, ...all]); load(); go({ view: "chart", pid: route.pid, tab: "orders", oid: b.order.order_id }); }}
+                onCancelled={(o) => { setBriefs((all) => all.filter((x) => x.order.order_id !== o)); if (oid === o) go({ view: "chart", pid: route.pid, tab: "orders" }); load(); }} />
             )}
             {route.view === "order" && <div className="p-8 text-[14px] text-muted">Opening the order…</div>}
           </main>

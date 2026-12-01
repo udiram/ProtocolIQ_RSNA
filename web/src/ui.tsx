@@ -40,7 +40,7 @@ export function Badge({ tone = "neutral", children, className, dot }: { tone?: T
 }
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "ghost" | "outline" | "danger";
+  variant?: "primary" | "solid" | "ghost" | "outline" | "danger";
   size?: "sm" | "md" | "lg";
   loading?: boolean;
   icon?: ReactNode;
@@ -57,6 +57,7 @@ export function Button({ variant = "outline", size = "md", loading, icon, classN
         size === "md" && "h-10 px-4 text-[14px]",
         size === "lg" && "h-12 px-6 text-[15px]",
         variant === "primary" && "bg-accent text-accent-ink hover:bg-[#8fbcff] shadow-[0_0_0_1px_rgba(110,168,255,.45),0_8px_30px_-10px_rgba(110,168,255,.55)]",
+        variant === "solid" && "bg-fg text-bg hover:bg-white",
         variant === "outline" && "border border-line-strong bg-white/[0.02] text-fg hover:border-[#4b4b53] hover:bg-white/[0.05]",
         variant === "ghost" && "text-muted hover:bg-white/[0.06] hover:text-fg",
         variant === "danger" && "border border-risk/40 text-risk hover:bg-risk/10",

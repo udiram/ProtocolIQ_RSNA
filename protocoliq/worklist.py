@@ -19,6 +19,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from protocoliq import config
 from protocoliq.models import ImagingOrder
 
 PATH = Path(__file__).with_name("worklist_20.json")
@@ -55,7 +56,7 @@ def _authored(case: dict, now: dt.datetime) -> dt.datetime:
 
 
 def orders(now: dt.datetime | None = None) -> list[ImagingOrder]:
-    now = now or dt.datetime.now().astimezone()
+    now = now or config.now()
     out = []
     for c in cases():
         o, e = c["order"], c["encounter"]
@@ -116,7 +117,7 @@ def _allergy(rid: str, pid: str, text: str, today: dt.date) -> dict:
 
 
 def fhir_resources(case: dict, now: dt.datetime | None = None) -> list[dict]:
-    now = now or dt.datetime.now().astimezone()
+    now = now or config.now()
     today = now.date()
     pid, p, o, e, labs = patient_id(case), case["patient"], case["order"], case["encounter"], case["labs"]
     given, family = p["name"].rsplit(" ", 1)

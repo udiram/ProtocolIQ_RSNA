@@ -10,6 +10,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+def age_years(birth: dt.date | None, today: dt.date) -> int | None:
+    """Completed years of age (birthdays, not days / 365)."""
+    if not birth:
+        return None
+    return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+
+
 # ---------------------------------------------------------------- FHIR side (track B)
 
 

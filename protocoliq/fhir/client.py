@@ -14,12 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import random
-import time
+import threading
 from typing import Any, Iterator
 
 import httpx
 
+from protocoliq import siim
 from protocoliq.config import DATA_DIR, FHIR_BASE_URL, SIIM_API_KEY
 
 CACHE_DIR = DATA_DIR / "fhir_cache"
@@ -42,19 +42,17 @@ class FhirClient:
     # ------------------------------------------------------------ transport
 
     def _request(self, method: str, path: str, max_attempts: int = 5, **kw) -> httpx.Response:
+        """One request through the shared SIIM gate (rate limit, 429/5xx retry). Raises FhirError on failure."""
         url = path if path.startswith("http") else f"{self.base}/{path.lstrip('/')}"
-        for attempt in range(1, max_attempts + 1):
-            r = self._http.request(method, url, **kw)
-            if r.status_code == 429 or r.status_code >= 500:
-                if attempt == max_attempts:
-                    break
-                ra = r.headers.get("Retry-After", "")
-                time.sleep((int(ra) if ra.isdigit() else min(2**attempt, 30)) + random.uniform(0, 1))
-                continue
-            if r.status_code >= 400:
-                raise FhirError(f"{method} {path} -> {r.status_code}: {r.text[:300]}")
-            return r
-        raise FhirError(f"{method} {path} still failing after {max_attempts} attempts")
+        try:
+            r = siim.send(self._http, method, url, attempts=max_attempts, **kw)
+        except httpx.TransportError as e:
+            raise FhirError(f"{method} {path}: could not reach the FHIR server ({e.__class__.__name__})") from e
+        if r.status_code == 429 or r.status_code >= 500:
+            raise FhirError(f"{method} {path} still failing after {max_attempts} attempts ({r.status_code})")
+        if r.status_code >= 400:
+            raise FhirError(f"{method} {path} -> {r.status_code}: {r.text[:300]}")
+        return r
 
     @staticmethod
     def _cache_key(path: str, params: dict | None) -> str:
@@ -70,12 +68,15 @@ class FhirClient:
             raise FhirError(f"offline and not cached: {path} {params}")
         try:
             data = self._request("GET", path, params=params).json()
-        except (FhirError, httpx.TransportError):
+        except (FhirError, ValueError):
             if cache.exists():  # server down / key expired -> last good copy
                 return json.loads(cache.read_text())
             raise
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(data))
+        # write-then-rename: another thread reading the same key never sees half a file
+        tmp = cache.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(cache)
         return data
 
     # ------------------------------------------------------------ helpers

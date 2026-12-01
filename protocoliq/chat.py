@@ -12,22 +12,22 @@ sentence comes back tied to the exact text it rests on. Events stream to the bro
 
 from __future__ import annotations
 
-import datetime as dt
-import json
 import re
 from functools import lru_cache
-from typing import Callable, Iterator
+from typing import Callable
 
 import anthropic
 import pymupdf
 from rank_bm25 import BM25Okapi
 
+from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL
 from protocoliq.kb import contrast_manual
 from protocoliq.kb.acr import load_variants
-from protocoliq.kb.search import tokenize
+from protocoliq.kb.search import size_pairs, tokenize
 from protocoliq.kb.uw_manual import UW_MANUAL_NAME, UW_MANUAL_URL, load_protocols, page_text
-from protocoliq.models import Passage, PatientSummary
+from protocoliq.kb.pdf import LOCK as PDF_LOCK
+from protocoliq.models import Passage, PatientSummary, age_years
 
 DOCS_SYSTEM = """You are ProtocolIQ's protocol librarian for a CT department. Answer questions using only the documents provided: pages of the UW/GE CT protocol manual (Revolution Apex Elite v11), ACR Appropriateness Criteria rating tables, and the ACR Manual on Contrast Media (2026).
 
@@ -48,11 +48,13 @@ PATIENT_SYSTEM = """You are ProtocolIQ, answering a radiologist's questions abou
 
 @lru_cache(maxsize=1)
 def _contrast_pages() -> list[Passage]:
-    doc = pymupdf.open(contrast_manual.PDF)
-    toc = [(t[2], t[1].strip()) for t in doc.get_toc() if t[0] <= 2]
+    with PDF_LOCK:
+        doc = pymupdf.open(contrast_manual.PDF)
+        toc = [(t[2], t[1].strip()) for t in doc.get_toc() if t[0] <= 2]
+        texts = [page.get_text() for page in doc]
     out = []
-    for i, page in enumerate(doc):
-        text = re.sub(r"[ \t]+", " ", page.get_text()).strip()
+    for i, raw in enumerate(texts):
+        text = re.sub(r"[ \t]+", " ", raw).strip()
         if len(text) < 200:
             continue
         section = next((name for p, name in reversed(toc) if p <= i + 1), "")
@@ -116,32 +118,49 @@ def _protocol_index():
     return ps, BM25Okapi(docs)
 
 
+_HEAVY = re.compile(r"over\s*250|>\s*250|obes|large patient|bariatric", re.I)
+
+
 def _find_protocols(query: str, peds: bool, k: int = 3):
+    """Best-matching protocols. A Dual Energy / Over 250 lbs pair counts once: the Dual Energy version is
+    UW's default, so it is the one read unless the question is about heavier patients."""
     ps, bm = _protocol_index()
+    by_id = {p.id: p for p in ps}
     extra = " ".join(v for kw, v in _ROUTINE_HINTS.items() if kw in query.lower())
     scores = bm.get_scores(_qtokens(f"{query} {extra}"))
     ranked = sorted(range(len(ps)), key=lambda i: -scores[i])
-    out = [ps[i] for i in ranked if scores[i] > 0 and (peds or not re.search(r"\b(peds|child|pediatric)\b", ps[i].name, re.I))]
-    return out[:k]
+    out, families = [], set()
+    for i in ranked:
+        p = ps[i]
+        if scores[i] <= 0 or len(out) == k:
+            break
+        if not peds and re.search(r"\b(peds|child|pediatric)\b", p.name, re.I):
+            continue
+        pair = size_pairs().get(p.id)
+        if pair:
+            if pair[0] in families:
+                continue
+            families.add(pair[0])
+            p = by_id.get(pair[1] if _HEAVY.search(query) else pair[0], p)
+        out.append(p)
+    return out
 
 
-def retrieve(query: str, k_uw: int = 6, k_acr: int = 4, k_contrast: int = 4) -> list[Passage]:
+def retrieve(query: str, k_uw: int = 9, k_acr: int = 4, k_contrast: int = 4) -> list[Passage]:
     toks = _qtokens(query)
     peds = bool(re.search(r"\b(peds|pediatric|paediatric|child|children|infant|neonat)", query, re.I))
     out: list[Passage] = []
-    # UW: find the protocols first (name weighted over indications), then their most relevant pages
+    # UW: find the protocols first (name weighted over indications). The best match is read nearly whole,
+    # in page order: a protocol's timing, contrast and recon tables sit on different pages, and an answer
+    # built from two of its six pages reports the rest as "not in the documents". The runners-up add one page each.
     protos = _find_protocols(query, peds)
     if protos:
         pages, bm = _indexes()["uw"]
         scores = bm.get_scores(toks)
         by_proto = {pr.id: sorted((i for i, pg in enumerate(pages) if pg.id.startswith(f"uw:{pr.id}:")), key=lambda i: -scores[i]) for pr in protos}
-        picked: list[int] = []
-        for rank in range(10):  # round-robin so each protocol contributes its best pages
-            for pr in protos:
-                lst = by_proto[pr.id]
-                if rank < len(lst) and len(picked) < k_uw:
-                    picked.append(lst[rank])
-        out += [pages[i] for i in picked]
+        others = [by_proto[pr.id][0] for pr in protos[1:] if by_proto[pr.id]]
+        main = sorted(by_proto[protos[0].id][: max(1, k_uw - len(others))])
+        out += [pages[i] for i in main + others]
     for key, k in (("acr", k_acr), ("contrast", k_contrast)):
         passages, bm = _indexes()[key]
         scores = bm.get_scores(toks)
@@ -160,8 +179,7 @@ def warm() -> None:
 
 
 def patient_sections(p: PatientSummary, labs: dict, imaging: dict | None, orders: list[dict]) -> list[Passage]:
-    today = dt.date.today()
-    age = f"{(today - p.birth_date).days // 365} years" if p.birth_date else "unknown age"
+    age = f"{age_years(p.birth_date, config.today())} years" if p.birth_date else "unknown age"
     clean = lambda s: re.sub(r"\s*\((disorder|finding|substance|procedure|situation)\)", "", s)  # noqa: E731
     secs: list[tuple[str, str]] = []
     probs = sorted({clean(c.display) for c in p.conditions})
@@ -211,7 +229,12 @@ def contrast_sections(p: PatientSummary) -> list[Passage]:
     lines += [f"- {h.message}" + (f" (source: {h.source})" if h.source else "") for h in d.hits] or ["- No rule fired."]
     out = [Passage(id=f"patient:{p.patient_id}:rules", doc="ProtocolIQ contrast rules (deterministic)",
                    section="Contrast rule check for this patient", text="\n".join(lines))]
-    return out + list(passages.values())
+    # several rules quote the same manual page: send each page's excerpts as one source, not three look-alikes
+    by_page: dict[tuple[int | None, str | None], Passage] = {}
+    for rp in passages.values():
+        key = (rp.page, rp.section)
+        by_page[key] = rp if key not in by_page else by_page[key].model_copy(update={"text": f"{by_page[key].text}\n\n{rp.text}"})
+    return out + list(by_page.values())
 
 
 def proposal_text(rec: dict) -> str:
@@ -277,12 +300,3 @@ def answer(question: str, history: list[dict], passages: list[Passage], system: 
         emit("error", {"message": "The model declined to answer this question."})
     emit("done", {"usage": {"input": final.usage.input_tokens, "output": final.usage.output_tokens}})
 
-
-def stream_events(fn: Callable[[Emit], None]) -> Iterator[tuple[str, dict]]:  # pragma: no cover - helper for tests
-    out: list[tuple[str, dict]] = []
-    fn(lambda e, d: out.append((e, d)))
-    yield from out
-
-
-def to_json(x) -> str:
-    return json.dumps(x, default=str)

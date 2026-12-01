@@ -312,7 +312,11 @@ export function Recommendation({
               <div className="font-medium">Approved: {approved.exam}</div>
               <div className="text-muted">{approved.fhir.ok ? <>Written to FHIR as <span className="num text-fg-2">{approved.fhir.service_request}</span></> : <>Saved here; the FHIR write failed ({approved.fhir.error})</>}</div>
             </div>
-            <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={async () => { await api.unapprove(id); onBriefChange({ ...brief, status: "pending", approval: null }); }}>Undo</Button>
+            <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={async () => {
+              setError(null);
+              try { await api.unapprove(id); onBriefChange({ ...brief, status: "pending", approval: null }); }
+              catch (e) { setError(`Could not undo the approval: ${(e as Error).message}`); }
+            }}>Undo</Button>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2.5">

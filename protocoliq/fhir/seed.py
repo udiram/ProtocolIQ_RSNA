@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from protocoliq import config
 from protocoliq.fhir.client import FhirClient
 
 SNOMED = "http://snomed.info/sct"
@@ -55,7 +56,7 @@ def _condition(rid: str, pid: str, code: str, display: str, days_ago: int, today
 
 
 def seed_resources(today: dt.date | None = None) -> list[dict]:
-    today = today or dt.date.today()
+    today = today or config.today()
     return [
         # Ulrike: prior moderate (hives) reaction to iodinated contrast -> premedication pathway
         {

@@ -20,6 +20,7 @@ import pymupdf
 from pydantic import BaseModel
 
 from protocoliq.config import UW_MANUAL_NAME, UW_MANUAL_PDF, UW_MANUAL_URL
+from protocoliq.kb.pdf import LOCK
 from protocoliq.models import Passage
 
 TOC_PAGES = range(1, 9)  # 0-based PDF pages holding the table of contents
@@ -48,17 +49,22 @@ def _doc() -> pymupdf.Document:
     return pymupdf.open(UW_MANUAL_PDF)
 
 
+@lru_cache(maxsize=None)
 def page_text(page: int) -> str:
-    """1-based page number, as printed in the manual."""
-    return _doc()[page - 1].get_text()
+    """1-based page number, as printed in the manual. Read once (under the PDF lock), then served from memory."""
+    with LOCK:
+        return _doc()[page - 1].get_text()
 
 
 @lru_cache(maxsize=1)
 def load_protocols() -> list[UwProtocol]:
-    doc = _doc()
     entries: list[tuple[str, str, int]] = []
-    for i in TOC_PAGES:
-        for line in doc[i].get_text().splitlines():
+    with LOCK:
+        doc = _doc()
+        page_count = doc.page_count
+        toc = [doc[i].get_text() for i in TOC_PAGES]
+    for text in toc:
+        for line in text.splitlines():
             m = _TOC_LINE.match(line.strip())
             if m:
                 entries.append((m["name"].strip(), m["nums"].strip(), int(m["page"])))
@@ -67,7 +73,7 @@ def load_protocols() -> list[UwProtocol]:
     protocols: list[UwProtocol] = []
     seen: set[str] = set()
     for idx, (name, nums, start) in enumerate(entries):
-        end = entries[idx + 1][2] - 1 if idx + 1 < len(entries) else doc.page_count
+        end = entries[idx + 1][2] - 1 if idx + 1 < len(entries) else page_count
         end = max(start, min(end, start + 15))  # guard against out-of-order TOC entries
         pid = _slug(name)
         if pid in seen:

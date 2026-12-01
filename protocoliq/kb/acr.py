@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import httpx
@@ -139,13 +140,23 @@ def parse(html: str, topic_id: int, panel: str) -> list[AcrVariant]:
     return variants
 
 
-def load_variants(topics: dict[int, str] = TOPICS) -> list[AcrVariant]:
+def load_variants(topics: dict[int, str] | None = None) -> list[AcrVariant]:
+    """Every variant of the cached topics. The default set is parsed once and reused (search and chat both need it)."""
+    return list(_load_default()) if topics is None else _load(topics)
+
+
+def _load(topics: dict[int, str]) -> list[AcrVariant]:
     out: list[AcrVariant] = []
     for tid, panel in topics.items():
         path = _cache_path(tid)
         if path.exists():
             out.extend(parse(path.read_text(encoding="utf-8"), tid, panel))
     return out
+
+
+@lru_cache(maxsize=1)
+def _load_default() -> tuple[AcrVariant, ...]:
+    return tuple(_load(TOPICS))
 
 
 def to_passages(variants: list[AcrVariant]) -> list[Passage]:

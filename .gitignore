@@ -9,3 +9,8 @@ corpus/
 data/
 web/node_modules/
 web/dist/
+
+# Demo video recorder (demo/*.mjs): its browser profile holds a signed-in session, never commit it
+demo/profile/
+demo/frames*/
+demo/node_modules/

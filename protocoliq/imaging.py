@@ -16,14 +16,18 @@ from functools import lru_cache
 import httpx
 import numpy as np
 
+from protocoliq import siim
 from protocoliq.config import FHIR_BASE_URL, SIIM_API_KEY
+from protocoliq.kb.pdf import LOCK as PDF_LOCK
 
 DICOMWEB = FHIR_BASE_URL.rsplit("/fhir", 1)[0] + "/dicomweb"
 _http = httpx.Client(timeout=60, headers={"apikey": SIIM_API_KEY})
 JSON = {"Accept": "application/dicom+json"}
 RAW_LE = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.1'}
 RAW_ANY = {"Accept": 'multipart/related; type="application/octet-stream"; transfer-syntax=*'}
-UNCOMPRESSED = ("1.2.840.10008.1.2.1", "1.2.840.10008.1.2;", "1.2.840.10008.1.2\"", "1.2.840.10008.1.2.2")
+DICOM_FILE = {"Accept": 'multipart/related; type="application/dicom"; transfer-syntax=*'}
+ENCAPSULATED_PDF = "1.2.840.10008.5.1.4.1.1.104.1"  # a report stored as a PDF inside a DICOM object
+PDF_DPI = 130
 
 IMAGE_MODALITIES = {"CT", "MR", "PT", "CR", "DX", "MG", "US", "XA", "RF", "NM", "OP", "OPT", "SM", "XC", "IO", "PX", "ES", "OT"}
 MAX_GRAY = 1024  # longest side sent to the browser for grayscale
@@ -39,6 +43,12 @@ def _vals(d: dict, tag: str) -> list:
     return d.get(tag, {}).get("Value") or []
 
 
+def _get(url: str, **kw) -> httpx.Response:
+    """GET through the shared SIIM gate: rate-limited, 429 and gateway errors retried. A plain 500 is not
+    retried: the image server uses it for requests it cannot serve (e.g. frames of a PDF object)."""
+    return siim.send(_http, "GET", url, retry_500=False, **kw)
+
+
 def _num(x, default=None):
     try:
         return float(x)
@@ -51,16 +61,16 @@ def _num(x, default=None):
 
 @lru_cache(maxsize=64)
 def studies(name_query: str) -> list[dict]:
-    r = _http.get(f"{DICOMWEB}/studies", params={"00100010": name_query, "limit": 50,
-                                                  "includefield": "00081030,00080061,00080020,00201206,00201208"}, headers=JSON)
-    if r.status_code >= 400:
-        return []
+    r = _get(f"{DICOMWEB}/studies", params={"00100010": name_query, "limit": 50,
+                                            "includefield": "00081030,00080061,00080020,00201206,00201208"}, headers=JSON)
+    r.raise_for_status()  # an error is raised, not cached: a rate-limited lookup must not stick as "no images"
     out = []
     for s in r.json():
         uid = _v(s, "0020000D")
-        sr = _http.get(f"{DICOMWEB}/studies/{uid}/series", params={"includefield": "0008103E,00201209,00200011"}, headers=JSON)
+        sr = _get(f"{DICOMWEB}/studies/{uid}/series", params={"includefield": "0008103E,00201209,00200011"}, headers=JSON)
+        sr.raise_for_status()
         series = []
-        for se in (sr.json() if sr.status_code < 400 else []):
+        for se in sr.json():
             mod = _v(se, "00080060")
             series.append({
                 "uid": _v(se, "0020000E"), "modality": mod, "description": _v(se, "0008103E"),
@@ -86,13 +96,29 @@ def studies(name_query: str) -> list[dict]:
 
 @lru_cache(maxsize=128)
 def series_meta(study: str, series: str) -> dict:
-    r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/metadata", headers=JSON)
+    r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/metadata", headers=JSON)
     r.raise_for_status()
     inst = r.json()
     if not inst:
         raise ValueError("empty series")
     first = inst[0]
     modality = _v(first, "00080060")
+
+    if _v(first, "00080016") == ENCAPSULATED_PDF:  # a PDF report filed under an imaging modality: show its pages
+        slices, rows, cols = [], 0, 0
+        for d in inst:
+            uid = _v(d, "00080018")
+            n, w, h = _pdf_info(study, series, uid)
+            rows, cols = rows or h, cols or w
+            slices += [{"instance": uid, "frame": pg, "slope": 1.0, "intercept": 0.0} for pg in range(1, n + 1)]
+        return {
+            "study": study, "series": series, "modality": modality,
+            "description": _v(first, "0008103E") or _v(first, "00420010"), "study_description": _v(first, "00081030"),
+            "kind": "color", "rows": rows, "cols": cols, "photometric": "RGB", "window": None,
+            "pixel_spacing": None, "slice_thickness": None, "slices": slices, "document": True,
+        }
+    if not _v(first, "00280010") and modality != "SM":
+        raise ValueError("this series holds a document, not an image")
 
     if modality == "SM":  # whole-slide: show the lowest-resolution level as one stitched image
         def tiles(d):
@@ -152,9 +178,9 @@ def _frame_bytes(study: str, series: str, instance: str, frame: int, prefer_orig
     """Grayscale: ask for uncompressed pixels (real values). Colour: take the original encoding (JPEG
     decodes locally far faster than the server transcodes it)."""
     url = f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/frames/{frame}"
-    r = _http.get(url, headers=RAW_ANY if prefer_original else RAW_LE)
-    if r.status_code >= 400:
-        r = _http.get(url, headers=RAW_LE if prefer_original else RAW_ANY)
+    r = _get(url, headers=RAW_ANY if prefer_original else RAW_LE)
+    if r.status_code >= 400 and r.status_code != 429:
+        r = _get(url, headers=RAW_LE if prefer_original else RAW_ANY)
     r.raise_for_status()
     return _multipart_body(r), r.headers.get("content-type", "")
 
@@ -166,9 +192,43 @@ def _is_uncompressed(ctype: str) -> bool:
 
 @lru_cache(maxsize=96)
 def _instance_meta(study: str, series: str, instance: str) -> dict:
-    r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/metadata", headers=JSON)
+    r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/metadata", headers=JSON)
     r.raise_for_status()
     return r.json()[0]
+
+
+# ---------------------------------------------------------------- PDF reports stored as DICOM
+
+
+@lru_cache(maxsize=12)
+def _pdf_bytes(study: str, series: str, instance: str) -> bytes:
+    """The PDF inside an Encapsulated PDF object (the whole object is fetched; the PDF is its last element)."""
+    r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}", headers=DICOM_FILE)
+    r.raise_for_status()
+    body = _multipart_body(r)
+    i, j = body.find(b"%PDF-"), body.rfind(b"%%EOF")
+    if i < 0 or j < i:
+        raise ValueError("no PDF found in this object")
+    return body[i : j + 5]
+
+
+def _pdf_info(study: str, series: str, instance: str) -> tuple[int, int, int]:
+    """-> (pages, width px, height px of page 1 at PDF_DPI)."""
+    import pymupdf
+
+    with PDF_LOCK:
+        doc = pymupdf.open(stream=_pdf_bytes(study, series, instance), filetype="pdf")
+        rect = doc[0].rect
+        return doc.page_count, int(rect.width * PDF_DPI / 72), int(rect.height * PDF_DPI / 72)
+
+
+def _pdf_page(study: str, series: str, instance: str, page: int) -> np.ndarray:
+    import pymupdf
+
+    with PDF_LOCK:
+        doc = pymupdf.open(stream=_pdf_bytes(study, series, instance), filetype="pdf")
+        pix = doc[max(0, min(doc.page_count - 1, page - 1))].get_pixmap(dpi=PDF_DPI, alpha=False)
+        return np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)[..., :3].copy()
 
 
 def _downscale(a: np.ndarray, max_side: int) -> np.ndarray:
@@ -230,7 +290,9 @@ def color_frame(study: str, series: str, instance: str, frame: int) -> bytes:
     from PIL import Image
 
     m = _instance_meta(study, series, instance)
-    if _v(m, "00080060") == "SM" and _v(m, "00480006"):
+    if _v(m, "00080016") == ENCAPSULATED_PDF:
+        a = _pdf_page(study, series, instance, frame)
+    elif _v(m, "00080060") == "SM" and _v(m, "00480006"):
         # stitch the tiles of this (lowest) pyramid level
         tw, th = int(_v(m, "00280011")), int(_v(m, "00280010"))
         W, H = int(_v(m, "00480006")), int(_v(m, "00480007"))
@@ -266,12 +328,12 @@ def series_thumb(study: str, series: str) -> bytes:
     from PIL import Image
 
     m = series_meta(study, series)
-    sl = m["slices"][len(m["slices"]) // 2]
+    sl = m["slices"][0 if m.get("document") else len(m["slices"]) // 2]  # a report: its first page
     if m["kind"] == "color":
         data = color_frame(study, series, sl["instance"], sl["frame"])
     else:
-        r = _http.get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{sl['instance']}/frames/{sl['frame']}/rendered",
-                      headers={"Accept": "image/jpeg"})
+        r = _get(f"{DICOMWEB}/studies/{study}/series/{series}/instances/{sl['instance']}/frames/{sl['frame']}/rendered",
+                 headers={"Accept": "image/jpeg"})
         r.raise_for_status()
         data = r.content
     img = Image.open(io.BytesIO(data)).convert("RGB")

@@ -123,9 +123,16 @@ def protocol_by_id(pid: str) -> UwProtocol | None:
     return next((p for p in load_protocols() if p.id == pid), None)
 
 
+def is_cached(pid: str) -> bool:
+    return (CACHE / f"{pid}.v{VERSION}.json").exists()
+
+
 def cached(pid: str) -> dict | None:
     f = CACHE / f"{pid}.v{VERSION}.json"
-    return json.loads(f.read_text()) if f.exists() else None
+    try:
+        return json.loads(f.read_text()) if f.exists() else None
+    except ValueError:  # half-written file: extract again
+        return None
 
 
 def extract(pid: str, client: anthropic.Anthropic | None = None) -> dict:
@@ -162,13 +169,16 @@ For 'group', item names the series and group, e.g. "Series 2, Group 1 - Late art
             **_verify(data, pages),
         }
         CACHE.mkdir(parents=True, exist_ok=True)
-        (CACHE / f"{pid}.v{VERSION}.json").write_text(json.dumps(out))
+        f = CACHE / f"{pid}.v{VERSION}.json"
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(out))
+        tmp.replace(f)
         return out
 
 
 def prefetch(pid: str) -> None:
     """Start extraction in the background (called as soon as the recommender picks a protocol)."""
-    if cached(pid):
+    if is_cached(pid):
         return
     threading.Thread(target=lambda: _safe(pid), daemon=True).start()
 

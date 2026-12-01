@@ -32,7 +32,8 @@ export function egfrTone(lab: Lab | null | undefined): Tone {
 export function daysSince(iso?: string | null): number | null {
   if (!iso) return null;
   const d = new Date(iso + (iso.length === 10 ? "T00:00:00" : ""));
-  return Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  // never negative: a result dated "today" in the hospital's time zone can be tomorrow's date for a viewer further west
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / 86_400_000));
 }
 
 export function fmtDate(iso?: string | null): string {
@@ -62,9 +63,18 @@ export function sexShort(s?: string | null): string {
   return s ? s[0].toUpperCase() : "";
 }
 
+/** Completed years of age (counts birthdays, like the server). */
 export function ageFrom(birth?: string | null): number | null {
-  if (!birth) return null;
-  return Math.floor((Date.now() - new Date(birth).getTime()) / (365.25 * 86_400_000));
+  const m = birth?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const now = new Date();
+  const before = now.getMonth() + 1 < +m[2] || (now.getMonth() + 1 === +m[2] && now.getDate() < +m[3]);
+  return now.getFullYear() - +m[1] - (before ? 1 : 0);
+}
+
+/** A long identifier (Synthea uses UUIDs as MRNs) shortened for display; the full value stays in the tooltip. */
+export function shortId(id: string): string {
+  return id.length > 14 ? `${id.slice(0, 8)}…` : id;
 }
 
 /** Short label for where a passage comes from, for citation chips. */

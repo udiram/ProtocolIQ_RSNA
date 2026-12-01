@@ -17,6 +17,7 @@ from functools import lru_cache
 import pymupdf
 
 from protocoliq.config import CORPUS_DIR
+from protocoliq.kb.pdf import LOCK
 from protocoliq.models import Passage
 
 PDF = CORPUS_DIR / "ACR-Manual-on-Contrast-Media.pdf"
@@ -81,8 +82,9 @@ def _norm(s: str) -> str:
 
 @lru_cache(maxsize=1)
 def _pages() -> list[str]:
-    doc = pymupdf.open(PDF)
-    return [_norm(p.get_text()) for p in doc]
+    with LOCK:
+        doc = pymupdf.open(PDF)
+        return [_norm(p.get_text()) for p in doc]
 
 
 def passage_id(key: str) -> str:

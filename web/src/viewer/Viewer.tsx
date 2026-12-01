@@ -47,11 +47,15 @@ async function loadFrame(meta: SeriesMeta, i: number, signal: AbortSignal): Prom
 function useFrames(meta: SeriesMeta | null) {
   const cache = useRef(new Map<number, Frame>());
   const inflight = useRef(new Map<number, Promise<Frame>>());
+  const tries = useRef(new Map<number, number>());
+  const failed = useRef(new Set<number>());
   const ctrl = useRef<AbortController | null>(null);
   const [, bump] = useState(0);
   useEffect(() => {
     cache.current = new Map();
     inflight.current = new Map();
+    tries.current = new Map();
+    failed.current = new Set();
     ctrl.current?.abort();
     ctrl.current = new AbortController();
     bump((x) => x + 1);
@@ -62,13 +66,24 @@ function useFrames(meta: SeriesMeta | null) {
     if (!meta || i < 0 || i >= meta.slices.length) return null;
     const hit = cache.current.get(i);
     if (hit) return hit;
-    if (!inflight.current.has(i) && ctrl.current) {
-      const p = loadFrame(meta, i, ctrl.current.signal);
+    if (!inflight.current.has(i) && !failed.current.has(i) && ctrl.current) {
+      const signal = ctrl.current.signal;
+      const p = loadFrame(meta, i, signal);
       inflight.current.set(i, p);
-      p.then((f) => { cache.current.set(i, f); bump((x) => x + 1); }).catch(() => {}).finally(() => inflight.current.delete(i));
+      p.then((f) => { cache.current.set(i, f); inflight.current.delete(i); bump((x) => x + 1); })
+        .catch(() => {
+          if (signal.aborted) return;
+          // a busy image server: wait a little longer each time, then give up and say so
+          const n = (tries.current.get(i) ?? 0) + 1;
+          tries.current.set(i, n);
+          if (n >= 3) { failed.current.add(i); inflight.current.delete(i); bump((x) => x + 1); return; }
+          setTimeout(() => { inflight.current.delete(i); if (!signal.aborted) bump((x) => x + 1); }, 700 * n);
+        });
     }
     return null;
   }, [meta]);
+
+  const retry = useCallback((i: number) => { failed.current.delete(i); tries.current.delete(i); bump((x) => x + 1); }, []);
 
   // prefetch outward from the current slice, 4 at a time, and keep memory bounded
   const prefetch = useCallback((center: number) => {
@@ -84,7 +99,7 @@ function useFrames(meta: SeriesMeta | null) {
     if (cache.current.size > 160) for (const k of cache.current.keys()) if (Math.abs(k - center) > 60) cache.current.delete(k);
   }, [meta, get]);
 
-  return { get, prefetch, loaded: cache.current };
+  return { get, prefetch, retry, loaded: cache.current, failed: failed.current };
 }
 
 function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName: string; study: ImagingStudy }) {
@@ -99,7 +114,7 @@ function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName:
   const [tool, setTool] = useState<Tool>(() => (matchMedia("(pointer: coarse)").matches ? "scroll" : "wl"));
   const [playing, setPlaying] = useState(false);
   const [bc, setBc] = useState({ b: 1, c: 1 }); // colour images: brightness / contrast
-  const { get, prefetch, loaded } = useFrames(meta);
+  const { get, prefetch, retry, loaded, failed } = useFrames(meta);
   const frame = get(index);
   const n = meta.slices.length;
   const isGray = meta.kind === "gray";
@@ -284,13 +299,20 @@ function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName:
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel} onContextMenu={(e) => e.preventDefault()}
         style={{ cursor: tool === "pan" ? "grab" : tool === "zoom" ? "zoom-in" : tool === "scroll" ? "ns-resize" : "crosshair" }}>
         <canvas ref={canvasRef} className="absolute inset-0" aria-label={`${meta.modality} image ${index + 1} of ${n}`} role="img" />
-        {!frame && <div className="absolute inset-0 grid place-items-center"><Loader2 className="size-6 animate-spin text-white/50" /></div>}
+        {!frame && (failed.has(index) ? (
+          <div className="absolute inset-0 grid place-items-center">
+            <div className="text-center text-[13px] text-white/70">
+              The image server did not return this image.
+              <button onClick={() => retry(index)} onPointerDown={(e) => e.stopPropagation()} className="mt-2 block w-full cursor-pointer rounded-lg bg-white/10 px-3 py-1.5 text-white hover:bg-white/15">Try again</button>
+            </div>
+          </div>
+        ) : <div className="absolute inset-0 grid place-items-center"><Loader2 className="size-6 animate-spin text-white/50" /></div>)}
         {/* corner overlays */}
         <div className="num pointer-events-none absolute left-3 top-2.5 text-[11.5px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
           <div>{patientName}</div><div className="text-white/60">{study.date} · {study.description ?? meta.study_description ?? ""}</div>
         </div>
         <div className="num pointer-events-none absolute right-8 top-2.5 text-right text-[11.5px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
-          <div>{meta.modality} · {meta.description ?? "Series"}</div><div className="text-white/60">Im {index + 1} / {n}</div>
+          <div>{meta.modality} · {meta.description ?? "Series"}</div><div className="text-white/60">{meta.document ? "Page" : "Im"} {index + 1} / {n}</div>
         </div>
         <div className="num pointer-events-none absolute bottom-2.5 left-3 text-[11.5px] text-white/80 [text-shadow:0_1px_2px_#000]">
           {isGray && win ? `W ${Math.round(win.w)}  L ${Math.round(win.c)}` : `B ${bc.b.toFixed(2)}  C ${bc.c.toFixed(2)}`}{invert ? " · inv" : ""}

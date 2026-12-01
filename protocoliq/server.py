@@ -7,19 +7,19 @@ Endpoints (all under /api need the team cookie when APP_PASSWORD is set):
     GET  /api/session                             -> {authed, password_required}
     GET  /api/orders                              worklist with patient brief + contrast status
     POST /api/orders                              create a custom order
+    DELETE /api/orders/{id}                       cancel an order entered here
     GET  /api/patients?q=                         FHIR patient search
     GET  /api/patients/{id}                       PatientSummary + contrast decisions
     GET  /api/orders/{id}/recommend?fresh=0|1     Server-Sent Events: stage, candidates, result | error
     POST /api/orders/{id}/approve                 write ServiceRequest + Provenance to FHIR
-    GET  /api/studies/{patient_id}                prior DICOM studies with rendered thumbnails
-    GET  /api/dicom/thumb?study=&series=&instance=  proxied rendered frame (keeps the SIIM key server-side)
+    GET  /api/imaging/{patient_id}                DICOM studies + matched reports (the SIIM key stays server-side)
+    GET  /api/status                              is patient data live from the FHIR server or from the snapshot
     /cds-services...                              CDS Hooks 2.0 (see protocoliq.cds)
 """
 
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import hashlib
 import hmac
 import json
@@ -31,7 +31,6 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 
-import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.gzip import GZipMiddleware
@@ -39,13 +38,14 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from protocoliq.config import DATA_DIR, FHIR_BASE_URL, ROOT, SIIM_API_KEY
+from protocoliq import config, siim, worklist
+from protocoliq.config import DATA_DIR, FHIR_BASE_URL, ROOT
 from protocoliq.demo_orders import DEMO_ORDERS
-from protocoliq import worklist
 from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct
 from protocoliq.fhir.client import FhirClient, FhirError
 from protocoliq.fhir.patient_summary import _display_name, build_patient_summary
-from protocoliq.models import ImagingOrder, PatientSummary
+from protocoliq.kb.pdf import LOCK as PDF_LOCK
+from protocoliq.models import ImagingOrder, PatientSummary, age_years
 
 WEB_DIST = ROOT / "web" / "dist"
 STORE = DATA_DIR / "orders.json"
@@ -81,7 +81,7 @@ async def lifespan(_app):
                 if needs_seed(fhir):
                     print(f"re-seeded {len(seed(fhir))} FHIR resources after wipe")
                     _patient_cache.clear()
-                    _labs.cache_clear()
+                    _labs_cache.clear()
             except Exception as e:  # noqa: BLE001
                 print(f"re-seed check failed: {e}")
     threading.Thread(target=warm, daemon=True).start()
@@ -111,9 +111,13 @@ OPEN_PATHS = ("/api/login", "/api/session", "/api/health")
 @app.middleware("http")
 async def require_login(request: Request, call_next):
     p = request.url.path
-    if p.startswith("/api/") and not p.startswith(OPEN_PATHS) and not _authed(request):
+    if p.startswith("/api/") and p not in OPEN_PATHS and not _authed(request):
         return JSONResponse({"detail": "login required"}, status_code=401)
-    return await call_next(request)
+    response = await call_next(request)
+    if p.startswith("/assets/") and response.status_code == 200:
+        # file names carry a content hash, so a browser never needs to ask again
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
 
 
 class Login(BaseModel):
@@ -144,6 +148,12 @@ def health():
     return {"ok": True}
 
 
+@app.get("/api/status")
+def status():
+    """Where patient data is coming from right now: the live SIIM server, or the saved snapshot."""
+    return {"fhir": siim.status(), "server": FHIR_BASE_URL, "today": config.today().isoformat()}
+
+
 # ---------------------------------------------------------------- order store
 
 
@@ -165,9 +175,12 @@ _store.setdefault("external_patients", {})
 
 def _save_store() -> None:
     STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.write_text(json.dumps(_store, indent=1))
+    tmp = STORE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(_store, indent=1))
+    tmp.replace(STORE)  # never leave a half-written store behind
 
 
+MAX_CUSTOM_ORDERS = 300  # the CDS endpoint is open to EHRs: keep what it can add bounded
 _WORKLIST = worklist.orders()  # fixed at start so "ordered N hours ago" stays put while the server runs
 _PRIORITY_RANK = {"stat": 0, "asap": 1, "urgent": 1, "routine": 2}
 
@@ -181,7 +194,8 @@ def all_orders() -> list[ImagingOrder]:
 def upsert_order(o: ImagingOrder) -> None:
     """Insert or replace a custom order (used by the CDS Hooks service)."""
     with _lock:
-        _store["custom"] = [x for x in _store["custom"] if x["order_id"] != o.order_id] + [o.model_dump(mode="json")]
+        kept = [x for x in _store["custom"] if x["order_id"] != o.order_id] + [o.model_dump(mode="json")]
+        _store["custom"] = kept[-MAX_CUSTOM_ORDERS:]
         _save_store()
 
 
@@ -216,6 +230,10 @@ def get_patient(pid: str) -> PatientSummary:
     try:
         p = build_patient_summary(fhir, pid)
     except FhirError as e:
+        if "-> 404" in str(e) or "-> 410" in str(e):
+            raise HTTPException(404, "No such patient on the FHIR server") from e
+        if hit:  # the server is unreachable: an older copy beats an error page
+            return hit[1]
         raise HTTPException(502, f"FHIR server: {e}") from e
     _patient_cache[pid] = (time.time(), p)
     return p
@@ -239,7 +257,7 @@ def _brief(o: ImagingOrder) -> dict:
         agent = contrast_agent_for(o.text)
         out["patient"] = {
             "id": p.patient_id, "name": p.display_name or p.name, "sex": p.sex,
-            "age": (dt.date.today() - p.birth_date).days // 365 if p.birth_date else None,
+            "age": age_years(p.birth_date, config.today()),
             "egfr": p.egfr.model_dump(mode="json") if p.egfr else None,
             "contrast": evaluate_contrast(p, agent).decision,
             "agent": agent,
@@ -282,39 +300,57 @@ class NewOrder(BaseModel):
 
 @app.post("/api/orders")
 async def create_order(body: NewOrder):
-    text = body.text.strip()
+    text = re.sub(r"\s+", " ", body.text).strip()[:200]
     if not text or not body.patient_id:
         raise HTTPException(422, "Patient and exam are required")
     if not is_ct(text):
         raise HTTPException(422, "ProtocolIQ covers CT only. Start the exam with \"CT\" or \"CTA\".")
     await run_in_threadpool(get_patient, body.patient_id)  # validates the patient exists
     o = ImagingOrder(order_id=f"piq-{uuid.uuid4().hex[:8]}", patient_id=body.patient_id, text=text,
-                     reason=(body.reason or "").strip() or None, authored=dt.date.today())
-    with _lock:
-        _store["custom"].append(o.model_dump(mode="json"))
-        _save_store()
+                     reason=(body.reason or "").strip()[:1000] or None, authored=config.today(), status="draft")
+    upsert_order(o)
     fhir_ref = await run_in_threadpool(_write_draft_order, o)
     return {**_brief(o), "fhir": fhir_ref}
+
+
+@app.delete("/api/orders/{oid}")
+async def cancel_order(oid: str):
+    """Cancel an order that was entered in this app. Worklist and demo orders are fixed and cannot be cancelled."""
+    with _lock:
+        mine = next((x for x in _store["custom"] if x["order_id"] == oid), None)
+        if not mine:
+            raise HTTPException(404 if all(o.order_id != oid for o in all_orders()) else 409, "Only orders entered here can be cancelled")
+        _store["custom"] = [x for x in _store["custom"] if x["order_id"] != oid]
+        _store["approvals"].pop(oid, None)
+        _save_store()
+    o = ImagingOrder.model_validate(mine)
+    fhir_ref = await run_in_threadpool(_write_draft_order, o, "revoked")
+    return {"ok": True, "fhir": fhir_ref}
 
 
 def _sr_id(oid: str) -> str:
     return re.sub(r"[^A-Za-z0-9\-.]", "-", f"protocoliq-{oid}")[:64]
 
 
-def _write_draft_order(o: ImagingOrder) -> str | None:
-    """The signed order lands in FHIR as a ServiceRequest awaiting the radiologist's protocol."""
+def _write_draft_order(o: ImagingOrder, status: str = "draft") -> str | None:
+    """The signed order lands in FHIR as a ServiceRequest awaiting the radiologist's protocol
+    (status "revoked" when the order is cancelled)."""
     sr = {
         "resourceType": "ServiceRequest",
         "id": _sr_id(o.order_id),
-        "status": "draft",
+        "status": status,
         "intent": "order",
         "category": [{"coding": [{"system": "http://snomed.info/sct", "code": "363679005", "display": "Imaging"}]}],
         "code": {"concept": {"text": o.text}},
         "subject": {"reference": f"Patient/{o.patient_id}"},
-        "authoredOn": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
+        "authoredOn": config.now().replace(microsecond=0).isoformat(),
         "reason": [{"concept": {"text": o.reason}}] if o.reason else [],
-        "note": [{"text": "Awaiting radiologist protocol (ProtocolIQ)."}],
+        "note": [{"text": "Cancelled before protocoling." if status == "revoked" else "Awaiting radiologist protocol (ProtocolIQ)."}],
     }
+    if o.priority:
+        sr["priority"] = o.priority
+    if o.requester:
+        sr["requester"] = {"display": o.requester}
     try:
         saved = fhir.put(sr)
         return f"ServiceRequest/{saved.get('id', sr['id'])}"
@@ -368,7 +404,7 @@ def census():
             "id": pid,
             "name": (p.display_name or p.name) if p else None,
             "sex": p.sex if p else None,
-            "age": (dt.date.today() - p.birth_date).days // 365 if p and p.birth_date else None,
+            "age": age_years(p.birth_date, config.today()) if p else None,
             "egfr": p.egfr.model_dump(mode="json") if p and p.egfr else None,
             "contrast_allergy": any(a.is_iodinated_contrast for a in p.allergies) if p else False,
             "source": "ehr" if pid.startswith("ext-") else "siim",
@@ -383,22 +419,29 @@ def patient_orders(pid: str):
     return [_brief(o) for o in all_orders() if o.patient_id == pid]
 
 
-@lru_cache(maxsize=128)
+_labs_cache: dict[str, tuple[float, dict]] = {}
+
+
 def _labs(pid: str) -> dict:
+    """eGFR and creatinine history, kept as long as the patient summary (a new result shows within 15 minutes)."""
+    hit = _labs_cache.get(pid)
+    if hit and time.time() - hit[0] < PATIENT_TTL:
+        return hit[1]
     from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC
 
     series: dict[str, list] = {"egfr": [], "creatinine": []}
     obs = fhir.search("Observation", {"patient": pid, "code": ",".join(sorted(EGFR_LOINC | CREATININE_LOINC)), "_count": 200}, max_pages=3)
     for o in obs:
-        code = next((c.get("code") for c in o.get("code", {}).get("coding", [])), None)
+        codes = {c.get("code") for c in o.get("code", {}).get("coding", [])}
         v = (o.get("valueQuantity") or {}).get("value")
         when = (o.get("effectiveDateTime") or o.get("issued") or "")[:10]
         if v is None or not when:
             continue
-        series["egfr" if code in EGFR_LOINC else "creatinine"].append({"date": when, "value": round(float(v), 2)})
+        series["egfr" if codes & EGFR_LOINC else "creatinine"].append({"date": when, "value": round(float(v), 2)})
     for k in series:
         series[k].sort(key=lambda x: x["date"])
         series[k] = series[k][-24:]
+    _labs_cache[pid] = (time.time(), series)
     return series
 
 
@@ -417,11 +460,11 @@ async def patient_labs(pid: str):
 @app.get("/api/protocols")
 def protocols():
     """Every UW protocol in the manual, for the protocol library."""
-    from protocoliq.engine.scan_program import cached
+    from protocoliq.engine.scan_program import is_cached
     from protocoliq.kb.uw_manual import load_protocols
 
     return [{"id": p.id, "name": p.name, "ge_numbers": p.ge_numbers, "first_page": p.first_page, "last_page": p.last_page,
-             "indications": p.clinical_instructions[:400], "program_ready": cached(p.id) is not None} for p in load_protocols()]
+             "indications": p.clinical_instructions[:400], "program_ready": is_cached(p.id)} for p in load_protocols()]
 
 
 @app.get("/api/protocols/{proto_id}/program")
@@ -515,7 +558,7 @@ class Approval(BaseModel):
 async def approve(oid: str, body: Approval):
     order = get_order(oid)
     patient = await run_in_threadpool(get_patient, order.patient_id)
-    now = dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat()
+    now = config.now().replace(microsecond=0).isoformat()
     sr_id = _sr_id(oid)
     notes = [f"Protocol: {body.protocol} (GE #{body.ge_numbers})" if body.protocol else None,
              f"IV contrast: {body.contrast}", body.note, f"ProtocolIQ rationale: {body.rationale}" if body.rationale else None]
@@ -558,67 +601,14 @@ async def approve(oid: str, body: Approval):
 
 
 @app.delete("/api/orders/{oid}/approve")
-def unapprove(oid: str):
+async def unapprove(oid: str):
+    order = get_order(oid)
     with _lock:
-        _store["approvals"].pop(oid, None)
+        had = _store["approvals"].pop(oid, None)
         _save_store()
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- prior imaging (SIIM DICOMweb)
-
-DICOMWEB = FHIR_BASE_URL.rsplit("/fhir", 1)[0] + "/dicomweb"
-_dicom = httpx.Client(timeout=30, headers={"apikey": SIIM_API_KEY})
-
-
-@lru_cache(maxsize=64)
-def _studies_for(name_query: str) -> list[dict]:
-    r = _dicom.get(f"{DICOMWEB}/studies", params={"00100010": name_query, "limit": 10,
-                                                   "includefield": "00081030,00080061,00080020"},
-                   headers={"Accept": "application/dicom+json"})
-    if r.status_code >= 400:
-        return []
-    out = []
-    for s in r.json():
-        v = lambda tag: (s.get(tag, {}).get("Value") or [None])[0]  # noqa: E731
-        uid = v("0020000D")
-        sr = _dicom.get(f"{DICOMWEB}/studies/{uid}/series", headers={"Accept": "application/dicom+json"})
-        series = []
-        for se in (sr.json() if sr.status_code < 400 else [])[:6]:
-            sv = lambda tag: (se.get(tag, {}).get("Value") or [None])[0]  # noqa: E731
-            suid = sv("0020000E")
-            ir = _dicom.get(f"{DICOMWEB}/studies/{uid}/series/{suid}/instances",
-                            params={"limit": 200}, headers={"Accept": "application/dicom+json"})
-            insts = ir.json() if ir.status_code < 400 else []
-            mid = insts[len(insts) // 2] if insts else None
-            series.append({
-                "uid": suid, "modality": sv("00080060"), "description": sv("0008103E"), "count": len(insts),
-                "thumb": {"study": uid, "series": suid, "instance": (mid or {}).get("00080018", {}).get("Value", [None])[0]}
-                if mid else None,
-            })
-        out.append({"uid": uid, "date": v("00080020"), "description": v("00081030"),
-                    "modalities": (s.get("00080061", {}).get("Value") or []), "series": series})
-    return out
-
-
-@app.get("/api/studies/{pid}")
-async def studies(pid: str):
-    p = await run_in_threadpool(get_patient, pid)
-    family = (p.display_name or p.name).split()[-1]
-    given = (p.display_name or p.name).split()[0]
-    return await run_in_threadpool(_studies_for, f"{family}^{given}*")
-
-
-@app.get("/api/dicom/thumb")
-async def dicom_thumb(study: str, series: str, instance: str):
-    if not all(re.fullmatch(r"[0-9.]+", x) for x in (study, series, instance)):
-        raise HTTPException(400, "bad uid")
-    url = f"{DICOMWEB}/studies/{study}/series/{series}/instances/{instance}/frames/1/rendered"
-    r = await run_in_threadpool(_dicom.get, url, headers={"Accept": "image/jpeg"})
-    if r.status_code >= 400:
-        raise HTTPException(r.status_code, "image not available")
-    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
-                    headers={"Cache-Control": "private, max-age=86400"})
+    # the approval made the FHIR order active: put it back to a draft awaiting protocol
+    fhir_ref = await run_in_threadpool(_write_draft_order, order) if had else None
+    return {"ok": True, "fhir": fhir_ref}
 
 
 # ---------------------------------------------------------------- image viewer
@@ -658,7 +648,11 @@ async def imaging_index(pid: str):
 
     p = await run_in_threadpool(get_patient, pid)
     name = (p.display_name or p.name).split()
-    studies = await run_in_threadpool(imaging.studies, f"{name[-1]}^{name[0]}*") if name else []
+    try:
+        studies = await run_in_threadpool(imaging.studies, f"{name[-1]}^{name[0]}*") if name else []
+    except Exception as e:  # noqa: BLE001 - rate limit, expired key, server down
+        raise HTTPException(502, f"The image server did not answer ({e.__class__.__name__})") from e
+    studies = [dict(st) for st in studies]  # the cached list is shared: attach reports to copies
     reports = await run_in_threadpool(_reports, pid)
     words = lambda t: set(re.findall(r"[a-z]{3,}", (t or "").lower()))  # noqa: E731
     for st in studies:
@@ -778,7 +772,10 @@ def _imaging_index_sync(pid: str, p: PatientSummary) -> dict | None:
     name = (p.display_name or p.name).split()
     if not name:
         return None
-    studies = imaging.studies(f"{name[-1]}^{name[0]}*")
+    try:
+        studies = imaging.studies(f"{name[-1]}^{name[0]}*")
+    except Exception:  # noqa: BLE001 - chat still answers from the FHIR record
+        studies = []
     reports = _reports(pid)
     if not studies and not reports:
         return None
@@ -797,7 +794,10 @@ async def chat_patient(pid: str, body: ChatTurn):
 
     def work(emit):
         emit("stage", {"label": "Reading the record"})
-        labs = _labs(pid) if pid not in _store["external_patients"] else {"egfr": [], "creatinine": []}
+        try:
+            labs = _labs(pid) if pid not in _store["external_patients"] else {"egfr": [], "creatinine": []}
+        except FhirError:
+            labs = {"egfr": [], "creatinine": []}
         imaging_idx = _imaging_index_sync(pid, patient) if not pid.startswith("ext-") else None
         orders = []
         for o in all_orders():
@@ -809,9 +809,11 @@ async def chat_patient(pid: str, body: ChatTurn):
                            "status": f"approved as {approval['exam']}" if approval else "awaiting protocol",
                            "proposal": chat.proposal_text(json.loads(hit.recommendation.model_dump_json())) if hit else None})
         sections = chat.patient_sections(patient, labs, imaging_idx, orders)
-        sections += chat.contrast_sections(patient)
         hint = " ".join(o["text"] + " " + (o["reason"] or "") for o in orders)
-        sources = chat.retrieve(f"{question} {hint}", k_uw=3, k_acr=3, k_contrast=2)
+        sources = chat.retrieve(f"{question} {hint}", k_uw=5, k_acr=3, k_contrast=2)
+        whole_pages = {s.page for s in sources if s.id.startswith("acrcmp:")}
+        # the rule excerpts, unless the whole manual page they come from was retrieved anyway
+        sections += [c for c in chat.contrast_sections(patient) if c.page not in whole_pages]
         chat.answer(question, body.history, sections + sources, chat.PATIENT_SYSTEM, emit)
 
     return _chat_stream(work)
@@ -871,36 +873,44 @@ def _render_evidence(pid: str, quote: str, full: bool) -> tuple[bytes, bool]:
     if not target:
         raise HTTPException(404, "No page for this passage")
     path, page_no = target
-    src = _open_pdf(str(path))
-    if not 1 <= page_no <= src.page_count:
-        raise HTTPException(404, "Page out of range")
-    one = pymupdf.open()
-    one.insert_pdf(src, from_page=page_no - 1, to_page=page_no - 1)
-    page = one[0]
-    hits = _find_quote(page, quote)
-    for r in hits:
-        annot = page.add_highlight_annot(r)
-        annot.set_colors(stroke=(0.18, 0.83, 0.75))
-        annot.set_opacity(0.45)
-        annot.update()
-    clip = None
-    if hits and not full:
-        u = hits[0]
-        for r in hits[1:]:
-            u |= r
-        pr = page.rect
-        # Crop to the text column(s) holding the quote, so two-column pages zoom in.
-        blocks = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")]
-        cols = [b for b in blocks if any(b.intersects(h) for h in hits)]
-        x0 = min([b.x0 for b in cols] + [u.x0]) - 14
-        x1 = max([b.x1 for b in cols] + [u.x1]) + 14
-        if x1 - x0 < 260:  # keep some context on narrow hits
-            mid = (x0 + x1) / 2
-            x0, x1 = mid - 130, mid + 130
-        pad = 0.35 * (x1 - x0)  # vertical context scales with the crop width
-        clip = pymupdf.Rect(max(pr.x0, x0), max(pr.y0, u.y0 - pad), min(pr.x1, x1), min(pr.y1, u.y1 + pad))
-    pix = page.get_pixmap(dpi=200 if clip else 120, clip=clip)
-    return pix.tobytes("jpeg", jpg_quality=82), bool(hits)
+    with PDF_LOCK:  # MuPDF is not thread-safe, and these run on the request thread pool
+        src = _open_pdf(str(path))
+        if not 1 <= page_no <= src.page_count:
+            raise HTTPException(404, "Page out of range")
+        one = pymupdf.open()
+        one.insert_pdf(src, from_page=page_no - 1, to_page=page_no - 1)
+        page = one[0]
+        hits = _find_quote(page, quote)
+        for r in hits:
+            annot = page.add_highlight_annot(r)
+            annot.set_colors(stroke=(0.43, 0.66, 1.0))
+            annot.set_opacity(0.45)
+            annot.update()
+        clip = None
+        if hits and not full:
+            u = pymupdf.Rect(hits[0])
+            for r in hits[1:]:
+                u |= r
+            pr = page.rect
+            # Crop to the text column holding the quote, so two-column pages zoom in.
+            blocks = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks")]
+            cols = [b for b in blocks if any(b.intersects(h) for h in hits)]
+            x0 = min([b.x0 for b in cols] + [u.x0])
+            x1 = max([b.x1 for b in cols] + [u.x1])
+            if x1 - x0 < 260:  # keep some context on narrow hits
+                mid = (x0 + x1) / 2
+                x0, x1 = mid - 130, mid + 130
+            pad = 0.35 * (x1 - x0)  # vertical context scales with the crop width
+            y0, y1 = max(pr.y0, u.y0 - pad), min(pr.y1, u.y1 + pad)
+            # Lines above and below in the same column may start further left or run further right
+            # (an indented bullet under full-width text): widen to them so no line is cut mid-word.
+            for b in blocks:
+                overlap = min(b.x1, x1) - max(b.x0, x0)
+                if b.y1 > y0 and b.y0 < y1 and overlap > 0.5 * min(b.width, x1 - x0):
+                    x0, x1 = min(x0, b.x0), max(x1, b.x1)
+            clip = pymupdf.Rect(max(pr.x0, x0 - 14), y0, min(pr.x1, x1 + 14), y1)
+        pix = page.get_pixmap(dpi=200 if clip else 120, clip=clip)
+        return pix.tobytes("jpeg", jpg_quality=82), bool(hits)
 
 
 @app.get("/api/evidence/page.jpg")
@@ -923,6 +933,8 @@ if WEB_DIST.exists():
 
     @app.get("/{path:path}")
     def spa(path: str):
+        if path.startswith(("api/", "cds-services", "assets/")):  # an unknown API route is a 404, not the app shell
+            raise HTTPException(404, "Not found")
         f = (WEB_DIST / path).resolve()
         if path and f.is_file() and WEB_DIST.resolve() in f.parents:
             return FileResponse(f)

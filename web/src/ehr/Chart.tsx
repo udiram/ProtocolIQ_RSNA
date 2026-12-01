@@ -1,9 +1,9 @@
 // The patient chart of the demo EHR ("Cedar EHR"). Neutral chrome; ProtocolIQ appears only where the
 // plugin acts: the CDS card while ordering, and the "ProtocolIQ" buttons on CT orders.
-import { Activity, AlertTriangle, ClipboardList, ImageOff, Images, Pill, Plus, Sparkles, Stethoscope, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Brief, type CdsCard, type DicomStudy, type LabPoint, type PatientResponse } from "../api";
-import { daysSince, egfrTone, fmtAge, fmtDate, initials, type Tone } from "../format";
+import { Activity, AlertTriangle, ClipboardList, Images, Pill, Plus, Sparkles, Stethoscope, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, type Brief, type CdsCard, type LabPoint, type PatientResponse } from "../api";
+import { ageFrom, daysSince, egfrTone, fmtAge, fmtDate, initials, shortId, type Tone } from "../format";
 import { Badge, Button, Card, Label, Skeleton, cx } from "../ui";
 import { ImagingBrowser } from "../viewer/Browser";
 import { Chat } from "../chat/Chat";
@@ -13,6 +13,8 @@ export type ChartTab = "summary" | "results" | "imaging" | "orders" | "ask";
 const TEXT: Record<Tone, string> = { ok: "text-ok", warn: "text-warn", risk: "text-risk", info: "text-fg", neutral: "text-fg", accent: "text-accent" };
 
 const clean = (s: string) => s.replace(/\s*\((disorder|finding|substance|procedure|situation)\)/, "");
+/** Problems that change how a CT is protocoled (contrast risk, indication, follow-up) are listed first. */
+const MATTERS = /kidney|renal|nephro|dialysis|diabet|cancer|carcinoma|neoplasm|malignan|tumou?r|lymphoma|leukemia|myeloma|metasta|heart failure|transplant|fibrillation|aneurysm|embol|thrombos|stroke|cirrhosis|pancrea|sickle|thyroid/i;
 
 /* ================================================================ banner */
 
@@ -34,7 +36,7 @@ export function OrderMeta({ b }: { b: Brief }) {
 
 export function Banner({ data }: { data: PatientResponse }) {
   const p = data.patient;
-  const age = p.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 3.15576e10) : null;
+  const age = ageFrom(p.birth_date);
   const egfrDays = daysSince(p.egfr?.date);
   const contrastAllergy = p.allergies.find((a) => a.is_iodinated_contrast);
   return (
@@ -46,12 +48,12 @@ export function Banner({ data }: { data: PatientResponse }) {
         <div className="min-w-0">
           <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{p.display_name || p.name}</h1>
           <div className="text-[12.5px] text-muted">
-            {age != null ? `${age} y` : "age ?"} · {p.sex ?? "sex ?"} · DOB {p.birth_date ?? "?"} · <span className="num text-subtle">MRN {p.mrn ?? p.patient_id.slice(0, 8)}</span>
+            {age != null ? `${age} y` : "age ?"} · {p.sex ?? "sex ?"} · DOB {p.birth_date ?? "?"} · <span className="num text-subtle" title={p.mrn ?? p.patient_id}>MRN {shortId(p.mrn ?? p.patient_id)}</span>
           </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={contrastAllergy ? "risk" : p.allergies.length ? "neutral" : "neutral"}>
+        <Badge tone={contrastAllergy ? "risk" : "neutral"}>
           {contrastAllergy ? <><AlertTriangle className="size-3" /> Contrast allergy</> : `Allergies: ${p.allergies.length || "none"}`}
         </Badge>
         <Badge tone={egfrTone(p.egfr)}>
@@ -91,7 +93,7 @@ function LineChart({ points, unit, bands }: { points: LabPoint[]; unit: string; 
       {bands?.map((b) => (
         <g key={b.at}>
           <line x1={pad.l} x2={w - pad.r} y1={Y(b.at)} y2={Y(b.at)} stroke={stroke[b.tone]} strokeOpacity=".5" strokeDasharray="4 4" />
-          <text x={w - pad.r} y={Y(b.at) - 4} textAnchor="end" fontSize="10" fill={stroke[b.tone]}>{b.label}</text>
+          <text x={pad.l + 4} y={Y(b.at) - 4} fontSize="10" fill={stroke[b.tone]}>{b.label}</text>
         </g>
       ))}
       <line x1={pad.l} x2={w - pad.r} y1={h - pad.b} y2={h - pad.b} stroke="#343641" />
@@ -102,33 +104,6 @@ function LineChart({ points, unit, bands }: { points: LabPoint[]; unit: string; 
       <path d={d} fill="none" stroke="#c8cbd4" strokeWidth="1.6" />
       {points.map((p, i) => <circle key={i} cx={X(xs[i])} cy={Y(p.value)} r={i === points.length - 1 ? 3.5 : 2} fill={i === points.length - 1 ? "#eceef3" : "#9a9daa"} />)}
     </svg>
-  );
-}
-
-/* ================================================================ imaging */
-
-export function PriorImages({ pid, max = 10 }: { pid: string; max?: number }) {
-  const [studies, setStudies] = useState<DicomStudy[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.studies(pid).then((s) => live && setStudies(s)).catch(() => live && setStudies([]));
-    return () => { live = false; };
-  }, [pid]);
-  if (!studies) return <div className="flex gap-2"><Skeleton className="size-24" /><Skeleton className="size-24" /><Skeleton className="size-24" /></div>;
-  const thumbs = studies.flatMap((s) => s.series.filter((x) => x.thumb).map((x) => ({ s, x })));
-  if (!thumbs.length) return <p className="flex items-center gap-2 text-[13px] text-muted"><ImageOff className="size-4" /> No DICOM images for this patient on the SIIM server.</p>;
-  return (
-    <div className="scroll-thin flex gap-3 overflow-x-auto pb-1">
-      {thumbs.slice(0, max).map(({ s, x }) => (
-        <figure key={x.uid} className="w-28 shrink-0">
-          <img src={`/api/dicom/thumb?study=${x.thumb!.study}&series=${x.thumb!.series}&instance=${x.thumb!.instance}`}
-            alt={`${x.modality ?? ""} ${x.description ?? s.description ?? ""}`} loading="lazy"
-            className="aspect-square w-28 rounded-lg border border-line bg-black object-cover" />
-          <figcaption className="mt-1 truncate text-[11.5px] text-muted"><span className="num text-fg-2">{x.modality}</span> {x.description ?? s.description ?? ""}</figcaption>
-          {s.date && <div className="num text-[10.5px] text-subtle">{s.date.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</div>}
-        </figure>
-      ))}
-    </div>
   );
 }
 
@@ -160,7 +135,7 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
     const seen = new Set<string>();
     return [...p.conditions]
       .filter((c) => /\(disorder\)/.test(c.display) || !/\((finding|situation)\)/.test(c.display))
-      .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
+      .sort((a, b) => Number(MATTERS.test(b.display)) - Number(MATTERS.test(a.display)) || (b.date ?? "").localeCompare(a.date ?? ""))
       .filter((c) => { const k = clean(c.display); if (seen.has(k)) return false; seen.add(k); return true; })
       .slice(0, 10);
   }, [p.conditions]);
@@ -197,11 +172,11 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
         </div>
         <div className="mt-3">{labs ? <LineChart points={labs.egfr} unit="mL/min" bands={[{ at: 45, label: "45", tone: "warn" }, { at: 30, label: "30", tone: "risk" }]} /> : <Skeleton className="h-28" />}</div>
       </Panel>
-      <Panel title="Problems" icon={<Stethoscope className="size-4" />}>
+      <Panel title="Problems" icon={<Stethoscope className="size-4" />} action={<span className="text-[11.5px] text-subtle">Relevant to CT first</span>}>
         {problems.length ? (
           <ul className="space-y-1.5">{problems.map((c) => (
             <li key={c.display} className="flex items-baseline justify-between gap-3 text-[13.5px]">
-              <span className="text-fg-2">{clean(c.display)}</span><span className="num shrink-0 text-[11.5px] text-subtle">{c.date ?? ""}</span>
+              <span className={MATTERS.test(c.display) ? "text-fg" : "text-muted"}>{clean(c.display)}</span><span className="num shrink-0 text-[11.5px] text-subtle">{c.date ?? ""}</span>
             </li>
           ))}</ul>
         ) : <p className="text-[13px] text-muted">None recorded.</p>}
@@ -323,7 +298,7 @@ function CdsCardView({ card, onApply }: { card: CdsCard; onApply: (exam: string)
         <div className="flex items-center gap-2 text-[11.5px] text-accent">
           <Sparkles className="size-3.5" aria-hidden /> ProtocolIQ · CDS Hooks <span className="text-subtle">order-select</span>
         </div>
-        <p className="mt-1 text-[14px] font-medium leading-snug">{card.summary}</p>
+        <p className="mt-1 text-[14px] font-medium leading-snug">{card.extension?.protocoliq?.summary ?? card.summary}</p>
         {more && <div className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-fg-2">{md(card.detail)}</div>}
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {card.suggestions?.map((s) => {
@@ -344,17 +319,22 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const isCt = /^\s*ct[a-z]?\b/i.test(exam);
+  const isCt = /\bct[a-z]?\b/i.test(exam) && !/\b(pet|spect)\s*[/-]?\s*ct\b/i.test(exam);
 
+  // Ask the CDS Hooks service once typing pauses. Only the answer to the latest draft is shown:
+  // a slower reply to an earlier draft is dropped.
   useEffect(() => {
-    clearTimeout(timer.current);
     setCards(null);
-    if (!isCt || reason.trim().length < 8) return;
-    timer.current = setTimeout(() => {
+    if (!isCt || reason.trim().length < 8) { setChecking(false); return; }
+    let current = true;
+    const t = setTimeout(() => {
       setChecking(true);
-      api.cdsOrderSelect(pid, exam, reason).then((r) => setCards(r.cards)).catch(() => setCards([])).finally(() => setChecking(false));
+      api.cdsOrderSelect(pid, exam, reason)
+        .then((r) => current && setCards(r.cards))
+        .catch(() => current && setCards([]))
+        .finally(() => current && setChecking(false));
     }, 650);
+    return () => { current = false; clearTimeout(t); };
   }, [exam, reason, pid, isCt]);
 
   const sign = async () => {
@@ -392,7 +372,7 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
           {exam && !isCt && <p className="text-[12.5px] text-muted">ProtocolIQ protocols CT only; other modalities are ordered without it.</p>}
           {err && <p className="text-[12.5px] text-risk">{err}</p>}
           <div className="flex items-center gap-2">
-            <Button variant="outline" className="bg-white text-[#0c0d10] hover:bg-white/90" onClick={sign} loading={busy} disabled={!isCt || !reason.trim()}>Sign order</Button>
+            <Button variant="solid" onClick={sign} loading={busy} disabled={!isCt || !reason.trim()}>Sign order</Button>
             <span className="text-[12px] text-subtle">Signing writes a ServiceRequest to FHIR and sends it for protocoling.</span>
           </div>
         </div>
@@ -408,8 +388,18 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
   );
 }
 
-function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: Brief[]; onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void }) {
+function Orders({ pid, orders, onOpenOrder, onSigned, onCancelled }: {
+  pid: string; orders: Brief[]; onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onCancelled: (oid: string) => void;
+}) {
   const [composing, setComposing] = useState(false);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const cancel = async (oid: string) => {
+    setCancelling(oid); setErr(null);
+    try { await api.cancelOrder(oid); onCancelled(oid); }
+    catch (e) { setErr(`Could not cancel the order: ${(e as Error).message}`); }
+    finally { setCancelling(null); }
+  };
   return (
     <div className="space-y-4">
       {composing ? (
@@ -417,6 +407,7 @@ function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: B
       ) : (
         <Button variant="outline" onClick={() => setComposing(true)} icon={<Plus className="size-4" />}>New imaging order</Button>
       )}
+      {err && <p className="text-[13px] text-risk" role="alert">{err}</p>}
       <Card className="overflow-hidden">
         <table className="w-full text-[13px]">
           <thead className="border-b border-line text-left text-subtle">
@@ -428,11 +419,19 @@ function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: B
                 <td className="px-4 py-3 align-top">
                   <div className="font-medium">{b.order.text}</div>
                   <OrderMeta b={b} />
-                  <div className="num text-[11.5px] text-subtle">{b.order.authored ?? ""} {b.approval?.fhir.service_request ? `· ${b.approval.fhir.service_request}` : ""}</div>
+                  <div className="num text-[11.5px] text-subtle">{b.order.authored ? `Ordered ${fmtDate(b.order.authored)}` : ""}{b.approval?.fhir.service_request ? ` · ${b.approval.fhir.service_request}` : ""}</div>
                 </td>
                 <td className="hidden max-w-[320px] px-2 py-3 align-top text-muted md:table-cell">{b.order.reason}</td>
                 <td className="px-2 py-3 align-top"><OrderStatus b={b} /></td>
-                <td className="px-4 py-3 text-right align-top"><ProtocolIQButton onClick={() => onOpenOrder(b.order.order_id)} /></td>
+                <td className="px-4 py-3 text-right align-top">
+                  <div className="flex items-center justify-end gap-1.5">
+                    {/* orders entered in this EHR session can be cancelled; the hospital's worklist cannot */}
+                    {b.order.order_id.startsWith("piq-") && b.status === "pending" && (
+                      <Button size="sm" variant="ghost" loading={cancelling === b.order.order_id} onClick={() => cancel(b.order.order_id)}>Cancel order</Button>
+                    )}
+                    <ProtocolIQButton onClick={() => onOpenOrder(b.order.order_id)} />
+                  </div>
+                </td>
               </tr>
             ))}
             {!orders.length && <tr><td colSpan={4} className="px-4 py-8 text-center text-muted">No orders yet.</td></tr>}
@@ -445,9 +444,9 @@ function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: B
 
 /* ================================================================ chart */
 
-export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned, onPassages }: {
+export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned, onCancelled, onPassages }: {
   pid: string; tab: ChartTab; onTab: (t: ChartTab) => void; orders: Brief[];
-  onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onPassages: (p: Record<string, Passage>) => void;
+  onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onCancelled: (oid: string) => void; onPassages: (p: Record<string, Passage>) => void;
 }) {
   const [data, setData] = useState<PatientResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -481,7 +480,7 @@ export function Chart({ pid, tab, onTab, orders, onOpenOrder, onSigned, onPassag
         {tab === "summary" && <Summary data={data} labs={labs} orders={orders} onOpenOrder={onOpenOrder} onTab={onTab} />}
         {tab === "results" && <Results labs={labs} />}
         {tab === "imaging" && <Imaging data={data} />}
-        {tab === "orders" && <Orders pid={pid} orders={orders} onOpenOrder={onOpenOrder} onSigned={onSigned} />}
+        {tab === "orders" && <Orders pid={pid} orders={orders} onOpenOrder={onOpenOrder} onSigned={onSigned} onCancelled={onCancelled} />}
         {tab === "ask" && (
           <div className="mx-auto max-w-[860px]">
             <Chat

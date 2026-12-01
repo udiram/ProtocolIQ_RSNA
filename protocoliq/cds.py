@@ -14,16 +14,19 @@ Register in WintEHR: CDS -> External services -> add `<PUBLIC_URL>/cds-services`
 
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
+import ipaddress
 import os
 import re
+import socket
 from typing import Iterator
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from protocoliq import config
 from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct
 from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC, build_patient_summary, order_from_fhir
 from protocoliq.kb.acr import AcrProcedure, AcrVariant
@@ -63,6 +66,22 @@ def discovery():
 # ---------------------------------------------------------------- FHIR data from the hook request
 
 
+def _public_https(url: str) -> bool:
+    """The hook names the EHR's FHIR server, and we call it back. Only call public http(s) hosts: never
+    this machine or a private network, whatever the request says."""
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return False
+        for info in socket.getaddrinfo(parts.hostname, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                return False
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 class HookSource:
     """read/search over the hook's prefetch, falling back to the EHR's FHIR server if given."""
 
@@ -72,6 +91,8 @@ class HookSource:
     def __init__(self, body: dict):
         self.prefetch = body.get("prefetch") or {}
         self.server = (body.get("fhirServer") or "").rstrip("/")
+        if self.server and not _public_https(self.server):
+            self.server = ""  # prefetch only
         token = (body.get("fhirAuthorization") or {}).get("access_token")
         self.http = httpx.Client(timeout=8, headers={"Accept": "application/fhir+json",
                                                      **({"Authorization": f"Bearer {token}"} if token else {})})
@@ -134,7 +155,9 @@ def quick_assessment(order: ImagingOrder, patient: PatientSummary) -> dict:
             ordered = scored[0]
         best = max((r for r in ct_rows if r.rating is not None), key=lambda r: r.rating or 0, default=None)
     contrast = evaluate_contrast(patient, contrast_agent_for(order.text))
-    return {"variant": variant, "ordered": ordered, "best": best, "contrast": contrast}
+    # the better-rated exam may need IV contrast when the order did not: check the patient against that too
+    contrast_best = evaluate_contrast(patient, contrast_agent_for(best.procedure)) if best else None
+    return {"variant": variant, "ordered": ordered, "best": best, "contrast": contrast, "contrast_best": contrast_best}
 
 
 # ---------------------------------------------------------------- cards
@@ -170,7 +193,7 @@ def _cards(body: dict, base_url: str) -> list[dict]:
     for d in drafts:
         o = order_from_fhir({**d, "id": d.get("id", "draft"), "subject": {"reference": f"Patient/{ext_id}"}})
         oid = "ehr-" + hashlib.sha1(f"{ext_id}|{o.text}|{o.reason}".encode()).hexdigest()[:10]
-        order = o.model_copy(update={"order_id": oid, "patient_id": ext_id, "authored": dt.date.today()})
+        order = o.model_copy(update={"order_id": oid, "patient_id": ext_id, "authored": config.today()})
         if not internal:  # an external EHR's link must open a real order here
             server.upsert_order(order)
         a = quick_assessment(order, summary)
@@ -200,18 +223,29 @@ def _cards(body: dict, base_url: str) -> list[dict]:
         if contrast.hits:
             lines.append("**Contrast (ACR Manual on Contrast Media):**")
             lines += [f"- {h.message}" + (f" _({h.source})_" if h.source else "") for h in contrast.hits]
+        # Suggesting a contrast exam for a patient who should not simply get contrast: say so on the card.
+        suggests_change = bool(best and ordered is not best and (not ordered or (best.rating or 0) > (ordered.rating or 0)))
+        cb = a["contrast_best"]
+        if suggests_change and cb and contrast.decision == "not_needed" and cb.decision in ("high_risk", "precautions", "needs_data"):
+            note = {"high_risk": "which is high risk for this patient", "precautions": "which needs precautions for this patient",
+                    "needs_data": "which needs a current eGFR first"}[cb.decision]
+            indicator = "critical" if cb.decision == "high_risk" else "warning"
+            summary_line = f"{summary_line} It uses IV contrast, {note}."
+            lines.append(f"**If changed to {best.procedure} (ACR Manual on Contrast Media):**")
+            lines += [f"- {h.message}" + (f" _({h.source})_" if h.source else "") for h in cb.hits if h.severity != "info"]
         lines.append("Open ProtocolIQ for the UW/GE protocol, scan phases and settings, each with its source.")
 
         card = {
             "uuid": hashlib.sha1(f"{oid}|{summary_line}".encode()).hexdigest(),
             "summary": summary_line if len(summary_line) <= 140 else summary_line[:139].rsplit(" ", 1)[0] + "…",
+            "extension": {"protocoliq": {"summary": summary_line}},  # `summary` is capped at 140 characters by the spec
             "detail": "\n".join(lines),
             "indicator": indicator,
             "source": {"label": "ProtocolIQ · ACR Appropriateness Criteria + ACR Manual on Contrast Media",
                        "url": "https://www.acr.org/Clinical-Resources/Clinical-Tools-and-Reference/Appropriateness-Criteria"},
             "links": [] if internal else [{"label": "Open the cited protocol in ProtocolIQ", "url": f"{base_url}/#/order/{oid}", "type": "absolute"}],
         }
-        if best and ordered is not best and (not ordered or (best.rating or 0) > (ordered.rating or 0)):
+        if suggests_change:
             updated = {**d, "code": {**(d.get("code") or {}), "text": best.procedure}}
             updated.pop("id", None) if not d.get("id") else None
             card["suggestions"] = [{

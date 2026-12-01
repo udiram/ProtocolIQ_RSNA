@@ -172,20 +172,6 @@ export interface PatientResponse {
   passages: Record<string, Passage>;
 }
 
-export interface DicomStudy {
-  uid: string;
-  date?: string | null;
-  description?: string | null;
-  modalities: string[];
-  series: {
-    uid: string;
-    modality?: string | null;
-    description?: string | null;
-    count: number;
-    thumb: { study: string; series: string; instance: string } | null;
-  }[];
-}
-
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -213,20 +199,32 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// The chart and the plugin both need the same patient within moments of each other: share one request.
+const patientReqs = new Map<string, { at: number; p: Promise<PatientResponse> }>();
+function patientOnce(id: string): Promise<PatientResponse> {
+  const hit = patientReqs.get(id);
+  if (hit && Date.now() - hit.at < 10_000) return hit.p;
+  const p = req<PatientResponse>(`/api/patients/${encodeURIComponent(id)}`);
+  patientReqs.set(id, { at: Date.now(), p });
+  p.catch(() => patientReqs.delete(id));
+  return p;
+}
+
 export const api = {
   session: () => req<{ authed: boolean; password_required: boolean }>("/api/session"),
   login: (password: string) => req<{ ok: boolean }>("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
   orders: () => req<Brief[]>("/api/orders"),
   createOrder: (b: { patient_id: string; text: string; reason?: string }) =>
     req<Brief>("/api/orders", { method: "POST", body: JSON.stringify(b) }),
-  patient: (id: string) => req<PatientResponse>(`/api/patients/${encodeURIComponent(id)}`),
+  cancelOrder: (id: string) => req<{ ok: boolean }>(`/api/orders/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  patient: patientOnce,
   searchPatients: (q: string) =>
     req<{ id: string; name: string; birthDate?: string; sex?: string }[]>(`/api/patients?q=${encodeURIComponent(q)}`),
   saved: (id: string) => req<RecResult | null>(`/api/orders/${encodeURIComponent(id)}/recommendation`),
   approve: (id: string, body: Record<string, unknown>) =>
     req<ApprovalRecord>(`/api/orders/${encodeURIComponent(id)}/approve`, { method: "POST", body: JSON.stringify(body) }),
   unapprove: (id: string) => req<{ ok: boolean }>(`/api/orders/${encodeURIComponent(id)}/approve`, { method: "DELETE" }),
-  studies: (pid: string) => req<DicomStudy[]>(`/api/studies/${encodeURIComponent(pid)}`),
+  status: () => req<{ fhir: "live" | "snapshot" | "unknown"; server: string; today: string }>("/api/status"),
   census: () => req<CensusPatient[]>("/api/census"),
   patientOrders: (pid: string) => req<Brief[]>(`/api/patients/${encodeURIComponent(pid)}/orders`),
   labs: (pid: string) => req<{ egfr: LabPoint[]; creatinine: LabPoint[] }>(`/api/patients/${encodeURIComponent(pid)}/labs`),
@@ -279,6 +277,8 @@ export interface CdsCard {
   detail: string;
   indicator: "info" | "warning" | "critical";
   source: { label: string; url?: string };
+  /** `summary` is capped at 140 characters by the CDS Hooks spec; our own shell shows the uncut sentence. */
+  extension?: { protocoliq?: { summary?: string } };
   suggestions?: { label: string; uuid: string; actions: { type: string; description: string; resource: { code?: { text?: string } } }[] }[];
 }
 

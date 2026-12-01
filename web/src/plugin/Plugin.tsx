@@ -59,13 +59,14 @@ export function PluginPanel({
           </button>
         ))}
       </div>
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-        {/* both stay mounted so the live run keeps streaming while you look at the console */}
-        <div className={tab === "rec" ? "" : "hidden"}>
+      <div className="relative min-h-0 flex-1">
+        {/* Both stay mounted so the live run keeps streaming while you look at the console.
+            Each has its own scroller, so switching tabs never lands you halfway down the other one. */}
+        <div role="tabpanel" aria-label="Recommendation" className={cx("scroll-thin absolute inset-0 overflow-y-auto", tab !== "rec" && "hidden")}>
           <Recommendation key={brief.order.order_id} brief={brief} preContrast={preContrast} cache={cache} setCache={setCache}
             onBriefChange={onBriefChange} onProtocol={onProtocol} />
         </div>
-        <div className={tab === "console" ? "" : "hidden"}>
+        <div role="tabpanel" aria-label="Scanner setup" className={cx("scroll-thin absolute inset-0 overflow-y-auto", tab !== "console" && "hidden")}>
           <ScannerConsole protocol={protocol} register={register} />
         </div>
       </div>
