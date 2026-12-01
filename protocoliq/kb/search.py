@@ -63,7 +63,7 @@ def search_acr(query: str, k: int = 8, pediatric: bool = False) -> list[AcrVaria
 # Body region of a CT order -> (protocol-name keywords for that region, routine protocol ids always offered)
 REGIONS: list[tuple[str, re.Pattern, tuple[str, ...], tuple[str, ...]]] = [
     ("chest_abd_pelvis", re.compile(r"chest.{0,20}abd|c/a/p|\bcap\b", re.I),
-     ("Chest/Abd/Pelvis", "C/A/P", "Trauma - Chest/Abd"),
+     ("Chest/Abd/Pelvis", "C/A/P", "Trauma - Chest/Abd", "CTPA", "TAVR", "Aort", "Endoleak", "Arteriogram", "Peripheral Vasculature"),
      ("chest-abd-pelvis-with-iv-contrast-all-sizes", "chest-abd-pelvis-without-iv-contrast-all-sizes")),
     ("head", re.compile(r"\b(head|brain|cranial)\b", re.I),
      ("Brain", "Head", "Stroke", "CT Venography", "Stereotactic"),
@@ -86,15 +86,98 @@ def order_region(order_text: str):
     return None, (), ()
 
 
+_UNDER = "-dual-energy-under-250-lbs"
+_OVER_EXCEPTIONS = {  # siblings whose names differ beyond the size qualifier
+    "abd-pancreas-cancer": "abd-pancreas-cancer-neoplasm-screening-over-250-lbs",
+    "abd-liver-hcc": "abd-liver-hepatocellular-carcinoma-hcc-over-250-lbs",
+}
+
+
+@lru_cache(maxsize=1)
+def size_pairs() -> dict[str, tuple[str, str]]:
+    """protocol id -> (Dual Energy Under 250 lbs id, Over 250 lbs / All Sizes id), for both members of each pair."""
+    ids = {p.id for p in load_protocols()}
+    pairs: dict[str, tuple[str, str]] = {}
+    for under in (i for i in ids if i.endswith(_UNDER)):
+        stem = under[: -len(_UNDER)]
+        over = _OVER_EXCEPTIONS.get(stem) or next((x for x in (f"{stem}-over-250-lbs", f"{stem}-all-sizes") if x in ids), None)
+        if over:
+            pairs[under] = pairs[over] = (under, over)
+    return pairs
+
+
+def for_weight(protocols: list[UwProtocol], weight_lb: float | None) -> list[UwProtocol]:
+    """UW: the Dual Energy version is the default under 250 lbs; heavier patients get the Over 250 lbs version.
+    Swap each candidate for the sibling that fits the patient's weight (unchanged when weight is unknown)."""
+    if not weight_lb:
+        return protocols
+    by_id = {p.id: p for p in load_protocols()}
+    out: list[UwProtocol] = []
+    for p in protocols:
+        pair = size_pairs().get(p.id)
+        q = by_id[pair[0] if weight_lb < 250 else pair[1]] if pair else p
+        if all(x.id != q.id for x in out):
+            out.append(q)
+    return out
+
+
+# Order wording -> the words UW protocol indications use.
+_UW_HINTS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\b(monitor|surveillance|restag|progression|follow[- ]?up)", re.I), "cancer follow-up"),
+    (re.compile(r"renal cell|kidney cancer|\brcc\b", re.I), "rcc hypervascular metastatic disease liver"),
+    (re.compile(r"\btav[ri]\b|tavr|aortic valve repl|av replace", re.I), "tavi tavr pre scan"),
+    (re.compile(r"coronar", re.I), "coronary arteries evaluation"),
+    (re.compile(r"\bhcc\b|hepatocellular", re.I), "hcc hepatocellular"),
+    (re.compile(r"\b(gi|gastrointestinal) bleed|active bleed|hematochezia|melena", re.I), "active bleeder"),
+    (re.compile(r"lung cancer screening|low[- ]dose", re.I), "low dose screening"),
+    (re.compile(r"interstitial|\bild\b|fibrosis", re.I), "high-resolution interstitial"),
+]
+
+
+# Indications the UW manual names explicitly -> the protocols written for them (size siblings resolved later).
+_UW_PINS: list[tuple[re.Pattern, tuple[str, ...]]] = [
+    (re.compile(r"renal cell|kidney cancer|\brcc\b|neuroendocrine", re.I), ("abd-liver-biphasic-dual-energy-under-250-lbs",)),
+    (re.compile(r"(cancer|carcinoma|malignan|metasta).{0,80}(monitor|surveillance|restag|progression|follow)|"
+                r"(monitor|surveillance|restag|progression|follow).{0,80}(cancer|carcinoma|malignan|metasta)", re.I),
+     ("high-image-quality-cancer-follow-up-abd-pelvis-all-sizes",)),
+    (re.compile(r"\btav[ri]\b|tavr|aortic valve repl|av replace", re.I), ("tavr",)),
+    (re.compile(r"coronar", re.I), ("coronary", "calcium-score")),
+    (re.compile(r"\bhcc\b|hepatocellular", re.I), ("abd-liver-hcc-dual-energy-under-250-lbs",)),
+    (re.compile(r"\b(gi|gastrointestinal) bleed|active bleed|hematochezia|melena", re.I), ("cta-abd-pelvis-active-bleeder-dual-energy-under-250-lbs",)),
+    (re.compile(r"pancrea", re.I), ("abd-pancreas-cancer-dual-energy-under-250-lbs",)),
+    (re.compile(r"urothelial|bladder cancer|transitional cell|hematuria", re.I), ("urothelial-tumor-follow-up-dual-energy-under-250-lbs",)),
+]
+
+
+def uw_query(query: str) -> str:
+    return " ".join([query] + [hint for pat, hint in _UW_HINTS if pat.search(query)])
+
+
 def search_uw(query: str, k: int = 3, pediatric: bool = False, order_text: str = "") -> list[UwProtocol]:
     """BM25 over protocol indications, kept to the order's body region, plus that region's routine protocols."""
     ps, bm = _uw_index()
     _, kws, routine = order_region(order_text)
     in_region = (lambda p: any(kw.lower() in p.name.lower() for kw in kws)) if kws else (lambda p: True)
-    scores = bm.get_scores(tokenize(query))
+    scores = bm.get_scores(tokenize(uw_query(query)))
     ranked = sorted(range(len(ps)), key=lambda i: -scores[i])
-    hits = [ps[i] for i in ranked if scores[i] > 0 and _is_pediatric(ps[i].name) == pediatric and in_region(ps[i])][:k]
+    hits: list[UwProtocol] = []
+    families: set[str] = set()
+    for i in ranked:  # a Dual Energy / Over 250 lbs pair counts once
+        p = ps[i]
+        fam = size_pairs().get(p.id, (p.id,))[0]
+        if scores[i] > 0 and _is_pediatric(p.name) == pediatric and in_region(p) and fam not in families:
+            hits.append(p)
+            families.add(fam)
+        if len(hits) == k:
+            break
     by_id = {p.id: p for p in load_protocols()}
+    for pat, ids in _UW_PINS:
+        if pat.search(query) and not pediatric:
+            for rid in ids:
+                fam = size_pairs().get(rid, (rid,))[0]
+                if rid in by_id and in_region(by_id[rid]) and fam not in families:
+                    hits.append(by_id[rid])
+                    families.add(fam)
     for rid in routine:
         if rid in by_id and all(h.id != rid for h in hits):
             hits.append(by_id[rid])

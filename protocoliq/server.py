@@ -41,6 +41,7 @@ from pydantic import BaseModel
 
 from protocoliq.config import DATA_DIR, FHIR_BASE_URL, ROOT, SIIM_API_KEY
 from protocoliq.demo_orders import DEMO_ORDERS
+from protocoliq import worklist
 from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct
 from protocoliq.fhir.client import FhirClient, FhirError
 from protocoliq.fhir.patient_summary import _display_name, build_patient_summary
@@ -63,15 +64,28 @@ async def lifespan(_app):
         from protocoliq.kb.contrast_manual import load_rule_passages
         load_rule_passages()
         gather_candidates(DEMO_ORDERS[0])
-        try:  # the server wipes uploads nightly: re-add the demo pathways' allergy/AKI/dialysis/eGFR records
+        try:  # the server wipes uploads nightly: re-add the worklist patients and the demo pathways' records
             from protocoliq.fhir.seed import seed
-            seed(fhir)
+            print(f"seeded {len(seed(fhir))} FHIR resources")
         except Exception as e:  # noqa: BLE001 - key expired or server down: fall back to the saved snapshot
             print(f"seeding skipped: {e}")
         _load_in_background({o.patient_id for o in all_orders()})
         from protocoliq import chat
         chat.warm()
+    def reseed_after_wipe():
+        # SIIM wipes uploads at 3 AM ET; check every 20 minutes and put the worklist back
+        from protocoliq.fhir.seed import needs_seed, seed
+        while True:
+            time.sleep(20 * 60)
+            try:
+                if needs_seed(fhir):
+                    print(f"re-seeded {len(seed(fhir))} FHIR resources after wipe")
+                    _patient_cache.clear()
+                    _labs.cache_clear()
+            except Exception as e:  # noqa: BLE001
+                print(f"re-seed check failed: {e}")
     threading.Thread(target=warm, daemon=True).start()
+    threading.Thread(target=reseed_after_wipe, daemon=True).start()
     yield
 
 
@@ -154,9 +168,14 @@ def _save_store() -> None:
     STORE.write_text(json.dumps(_store, indent=1))
 
 
+_WORKLIST = worklist.orders()  # fixed at start so "ordered N hours ago" stays put while the server runs
+_PRIORITY_RANK = {"stat": 0, "asap": 1, "urgent": 1, "routine": 2}
+
+
 def all_orders() -> list[ImagingOrder]:
     custom = [ImagingOrder.model_validate(o) for o in _store["custom"]]
-    return custom[::-1] + DEMO_ORDERS
+    wl = sorted(_WORKLIST, key=lambda o: (_PRIORITY_RANK.get(o.priority or "routine", 2), o.order_id))
+    return custom[::-1] + wl + DEMO_ORDERS
 
 
 def upsert_order(o: ImagingOrder) -> None:
@@ -786,7 +805,7 @@ async def chat_patient(pid: str, body: ChatTurn):
                 continue
             hit = load_cached(o, patient)
             approval = _store["approvals"].get(o.order_id)
-            orders.append({"text": o.text, "reason": o.reason,
+            orders.append({"text": o.text, "reason": o.reason, "priority": o.priority, "setting": o.setting, "requester": o.requester,
                            "status": f"approved as {approval['exam']}" if approval else "awaiting protocol",
                            "proposal": chat.proposal_text(json.loads(hit.recommendation.model_dump_json())) if hit else None})
         sections = chat.patient_sections(patient, labs, imaging_idx, orders)

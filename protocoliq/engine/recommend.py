@@ -24,17 +24,17 @@ import anthropic
 from pydantic import BaseModel
 
 from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
-from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct
+from protocoliq.engine.contrast_rules import contrast_agent_for, evaluate_contrast, is_ct, normalize_exam
 from protocoliq.engine.validate import validate_recommendation
 from protocoliq.kb.acr import AcrVariant, to_passages
 from protocoliq.kb.contrast_manual import load_rule_passages
-from protocoliq.kb.search import search_acr, search_uw
+from protocoliq.kb.search import for_weight, search_acr, search_uw
 from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, page_text, protocol_passages
 from protocoliq.models import (
     AcrRow, CitedField, ImagingOrder, Passage, PatientSummary, Phase, ProtocolRef, Recommendation,
 )
 
-PROMPT_VERSION = "6-ct"
+PROMPT_VERSION = "7-ct-weight"
 N_PROTOCOLS = 3
 UW_PAGES_PER_PROTOCOL = 3
 EFFORT = "low"
@@ -49,7 +49,7 @@ You receive one CT order, a patient summary, an IV iodinated contrast decision a
 Choose; do not invent.
 1. Right exam: pick the single ACR variant (clinical scenario) that best matches the indication and the patient. In that variant, pick the CT row that matches the exam as ordered (empty passage_id if it is not listed) and the CT row you recommend: normally the highest-rated CT exam. If the contrast decision is "high_risk", keep the best-rated CT unless a non-contrast CT is also usually appropriate; either way say that prophylaxis or a non-contrast CT must be weighed.
 If no ACR variant fits the indication, leave the three ACR picks empty and say so.
-2. Protocol: always pick a UW protocol - for the recommended CT exam, or for the exam as ordered when no ACR variant fits. It must fit the indication. When protocols differ only by patient size or dual energy, prefer "All Sizes" or the standard version unless the record says otherwise.
+2. Protocol: always pick a UW protocol - for the recommended CT exam, or for the exam as ordered when no ACR variant fits. It must fit the indication. Size versions: the UW manual makes the Dual Energy version the default for patients under 250 lbs and uses the Over 250 lbs version for heavier patients; the candidates already list the version that fits the patient's recorded weight, so keep it. Prefer a disease-specific protocol (for example pancreas, HCC, kidney tumor, urothelial, active bleeder, cancer follow-up, flank pain, CTPA, TAVR, coronary, stroke) over the routine protocol when the indication matches it.
 3. From that protocol's pages, list the scan phases in order with the delay in seconds after the start of injection when the text gives one (null if not given, e.g. non-contrast or bolus-tracked without a fixed delay), and 3 to 6 key technique settings (for example oral contrast, IV contrast agent and rate, bolus tracking, scan range, slice thickness) as short label/value pairs.
 
 Citations: every passage_id must be one of the ids given. Every quote must be copied character-for-character from that passage: one short span of 8 to 200 characters, no paraphrase, no ellipses, no joining of separate lines. If you cannot find a supporting span, leave passage_id and quote empty.
@@ -178,10 +178,11 @@ def _protocol_pages(p: UwProtocol) -> list[Passage]:
     return [x for x in pages if x.id in keep] or pages[:1]
 
 
-def gather_candidates(order: ImagingOrder, pediatric: bool = False):
-    query = f"{order.text}. {order.reason or ''}"
+def gather_candidates(order: ImagingOrder, pediatric: bool = False, weight_lb: float | None = None):
+    exam = normalize_exam(order.text)
+    query = f"{exam}. {order.reason or ''}"
     variants = search_acr(query, pediatric=pediatric)
-    protocols = search_uw(query, k=N_PROTOCOLS, pediatric=pediatric, order_text=order.text)
+    protocols = for_weight(search_uw(query, k=N_PROTOCOLS, pediatric=pediatric, order_text=exam), weight_lb)
     ct_ids = {r.passage_id for v in variants for r in v.procedures if is_ct(r.procedure)}
     passages: dict[str, Passage] = {p.id: p for p in to_passages(variants) if p.id in ct_ids}
     for proto in protocols:
@@ -199,10 +200,20 @@ def _age(p: PatientSummary, today: dt.date) -> str:
     return f"{(today - p.birth_date).days // 365} y" if p.birth_date else "unknown age"
 
 
+def body_size(p: PatientSummary) -> str:
+    if not p.weight_kg:
+        return "Weight: not recorded"
+    out = f"Weight: {p.weight_lb} lbs ({p.weight_kg:g} kg)"
+    if p.bmi:
+        out += f", BMI {p.bmi:g}"
+    return out + (f" on {p.weight_date}" if p.weight_date else "")
+
+
 def patient_block(p: PatientSummary, today: dt.date) -> str:
     conds = sorted(p.conditions, key=lambda c: c.date or dt.date.min, reverse=True)[:25]
     return "\n".join([
         f"Patient: {_age(p, today)}, {p.sex or 'sex unknown'}",
+        body_size(p),
         f"eGFR: {p.egfr.value:.0f} on {p.egfr.date}" if p.egfr else "eGFR: none on record",
         "Allergies: " + ("; ".join(a.substance for a in p.allergies) or "none recorded"),
         "Active conditions (most recent 25): " + "; ".join(c.display for c in conds),
@@ -219,6 +230,7 @@ def cache_key(order: ImagingOrder, patient: PatientSummary) -> str:
     raw = json.dumps({
         "v": PROMPT_VERSION, "m": ANTHROPIC_MODEL, "e": EFFORT, "text": order.text, "reason": order.reason,
         "pid": patient.patient_id, "egfr": patient.egfr.model_dump(mode="json") if patient.egfr else None,
+        "weight": patient.weight_kg, "priority": order.priority,
         "allergies": [a.substance for a in patient.allergies],
     }, sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:20]
@@ -329,7 +341,7 @@ def recommend(
     contrast_iod = evaluate_contrast(patient, "iodinated", today=today)
     emit("stage", {"step": "contrast", "label": "Applied ACR contrast rules"})
 
-    variants, protocols, passages = gather_candidates(order, pediatric=pediatric)
+    variants, protocols, passages = gather_candidates(order, pediatric=pediatric, weight_lb=patient.weight_lb)
     emit("candidates", {
         "label": f"Matched {len(variants)} ACR scenarios and {len(protocols)} UW protocols",
         "acr": [{"id": v.id, "topic": v.topic, "variant": v.text} for v in variants],
@@ -337,7 +349,10 @@ def recommend(
     })
 
     user = "\n\n".join([
-        f'<order id="{order.order_id}">\nOrdered: {order.text}\nIndication: {order.reason or "not given"}\n</order>',
+        f'<order id="{order.order_id}">\nOrdered: {order.text}\nIndication: {order.reason or "not given"}'
+        + (f"\nPriority: {order.priority}" if order.priority else "")
+        + (f"\nSetting: {order.setting}" if order.setting else "")
+        + (f"\nOrdered by: {order.requester}" if order.requester else "") + "\n</order>",
         f"<patient>\n{patient_block(patient, today)}\n</patient>",
         "<iv_iodinated_contrast_decision>\n" + json.dumps(
             {"decision": contrast_iod.decision, "reasons": [h.message for h in contrast_iod.hits]}, indent=1

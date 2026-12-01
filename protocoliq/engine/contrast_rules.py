@@ -24,24 +24,36 @@ OTHER_ALLERGY_TERMS = ("shellfish", "seafood", "fish", "iodine", "povidone", "be
 _ORDER: list[ContrastDecisionKind] = ["not_needed", "ok", "precautions", "needs_data", "high_risk"]
 
 
-CT_RE = re.compile(r"^\s*ct[a-z]?\b", re.I)  # CT, CTA, CTU (urography), CTV, CTC
+CT_RE = re.compile(r"\bct[a-z]?\b", re.I)  # CT, CTA, CTU (urography), CTV, CTC - anywhere ("STROKE CODE- CT ANGIO ...")
+NOT_CT_RE = re.compile(r"\b(pet|spect)\s*[/-]?\s*ct\b|^\s*(mri?|us|ultrasound|x-?ray|nm|fluoro)\b", re.I)
 
 
 def is_ct(exam: str | None) -> bool:
-    """ACR/order wording for a CT exam: 'CT ...' or 'CTA ...' (PET/CT is not in scope)."""
-    return bool(CT_RE.match(exam or ""))
+    """ACR/order wording for a CT exam (PET/CT and SPECT/CT are not in scope)."""
+    t = exam or ""
+    return bool(CT_RE.search(t)) and not NOT_CT_RE.search(t)
+
+
+def normalize_exam(exam: str | None) -> str:
+    """Order-entry shorthand -> words: 'W/ O' -> without, 'W &' -> with and, 'CT ANGIO' -> CTA."""
+    t = (exam or "").lower()
+    t = re.sub(r"\bw\s*/\s*o\b|\bwo\b", "without", t)
+    t = re.sub(r"\bw\s*/\s*(?=iv\b|contrast\b)|\bw\b(?=\s*(&|and|iv\b|contrast\b|perfusion\b|quantitative\b))", "with ", t)
+    t = t.replace("&", " and ")
+    t = re.sub(r"\bct\s+angio(gram|graphy)?\b", "cta", t)
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def contrast_agent_for(exam: str | None) -> ContrastAgent:
     """Whether a CT exam uses IV iodinated contrast, from its ACR/order wording."""
-    t = (exam or "").lower()
+    t = normalize_exam(exam)
     if not is_ct(t):
         return "none"
     if "without and with" in t or "with and without" in t:
         return "iodinated"
     if "without" in t or "non-contrast" in t or "noncontrast" in t:
         return "none"
-    if re.search(r"\bwith (iv )?contrast|\bcontrast\b|^\s*cta\b|angiograph", t):
+    if re.search(r"\bwith (iv )?contrast|\bcontrast\b|\bcta\b|angiograph|\bperfusion\b|\burograph", t):
         return "iodinated"
     return "none"
 

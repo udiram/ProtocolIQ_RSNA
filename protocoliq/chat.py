@@ -165,7 +165,8 @@ def patient_sections(p: PatientSummary, labs: dict, imaging: dict | None, orders
     clean = lambda s: re.sub(r"\s*\((disorder|finding|substance|procedure|situation)\)", "", s)  # noqa: E731
     secs: list[tuple[str, str]] = []
     probs = sorted({clean(c.display) for c in p.conditions})
-    secs.append(("Demographics and problems", f"{p.display_name or p.name}, {age}, {p.sex or 'sex unknown'}.\nActive problems: " + ("; ".join(probs[:60]) or "none recorded")))
+    size = f"Weight {p.weight_lb} lbs ({p.weight_kg:g} kg)" + (f", BMI {p.bmi:g}" if p.bmi else "") + (f", measured {p.weight_date}" if p.weight_date else "") + "." if p.weight_kg else "Weight not recorded."
+    secs.append(("Demographics and problems", f"{p.display_name or p.name}, {age}, {p.sex or 'sex unknown'}" + (f", MRN {p.mrn}" if p.mrn else "") + f".\n{size}\nActive problems: " + ("; ".join(probs[:60]) or "none recorded")))
     meds = "; ".join(m.display for m in p.medications) or "none active"
     allergies = "; ".join(
         f"{clean(a.substance)}" + (f" (reaction: {', '.join(a.reactions)}" if a.reactions else "") + (f", severity {a.reaction_severity})" if a.reaction_severity else (")" if a.reactions else ""))
@@ -185,6 +186,8 @@ def patient_sections(p: PatientSummary, labs: dict, imaging: dict | None, orders
         secs.append(("Imaging history (FHIR)", "\n".join(f"- {s.date}: {s.modality or ''} {clean(s.description)}" for s in p.prior_imaging[:15])))
     for o in orders:
         line = f"CT order: {o['text']}. Reason: {o.get('reason') or 'not given'}. Status: {o['status']}."
+        if o.get("priority") or o.get("setting"):
+            line += f" Priority: {o.get('priority') or 'routine'}. Setting: {o.get('setting') or 'not given'}. Ordered by: {o.get('requester') or 'not given'}."
         if o.get("proposal"):
             line += "\n" + o["proposal"]
         secs.append((f"Order: {o['text']}", line))

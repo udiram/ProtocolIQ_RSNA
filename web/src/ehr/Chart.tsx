@@ -16,6 +16,22 @@ const clean = (s: string) => s.replace(/\s*\((disorder|finding|substance|procedu
 
 /* ================================================================ banner */
 
+export function PriorityTag({ priority }: { priority?: string | null }) {
+  if (!priority || priority === "routine") return null;
+  return <Badge tone={priority === "stat" ? "risk" : "warn"} className="px-2 py-0 text-[10.5px] uppercase tracking-wide">{priority}</Badge>;
+}
+
+export function OrderMeta({ b }: { b: Brief }) {
+  const bits = [b.order.setting, b.order.requester].filter(Boolean);
+  if (!bits.length && !b.order.priority) return null;
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-subtle">
+      <PriorityTag priority={b.order.priority} />
+      {bits.join(" · ")}
+    </div>
+  );
+}
+
 export function Banner({ data }: { data: PatientResponse }) {
   const p = data.patient;
   const age = p.birth_date ? Math.floor((Date.now() - new Date(p.birth_date).getTime()) / 3.15576e10) : null;
@@ -30,7 +46,7 @@ export function Banner({ data }: { data: PatientResponse }) {
         <div className="min-w-0">
           <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{p.display_name || p.name}</h1>
           <div className="text-[12.5px] text-muted">
-            {age != null ? `${age} y` : "age ?"} · {p.sex ?? "sex ?"} · DOB {p.birth_date ?? "?"} · <span className="num text-subtle">MRN {p.patient_id.slice(0, 8)}</span>
+            {age != null ? `${age} y` : "age ?"} · {p.sex ?? "sex ?"} · DOB {p.birth_date ?? "?"} · <span className="num text-subtle">MRN {p.mrn ?? p.patient_id.slice(0, 8)}</span>
           </div>
         </div>
       </div>
@@ -42,6 +58,12 @@ export function Banner({ data }: { data: PatientResponse }) {
           eGFR {p.egfr ? <span className="num">{p.egfr.value.toFixed(0)}</span> : "—"}
           {p.egfr && <span className="opacity-75">· {fmtAge(egfrDays)}</span>}
         </Badge>
+        {p.weight_kg != null && (
+          <Badge tone="neutral">
+            <span className="num">{Math.round(p.weight_kg / 0.45359237)} lb</span>
+            <span className="opacity-75">· {p.weight_kg} kg{p.bmi ? ` · BMI ${p.bmi}` : ""}</span>
+          </Badge>
+        )}
         {p.on_metformin && <Badge tone="warn">Metformin</Badge>}
         {p.on_dialysis && <Badge tone="risk">Dialysis</Badge>}
         {p.has_acute_kidney_injury && <Badge tone="risk">AKI</Badge>}
@@ -150,7 +172,7 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
             {orders.map((b) => (
               <li key={b.order.order_id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-medium">{b.order.text}</div>
+                  <div className="flex items-center gap-2"><span className="truncate text-[13.5px] font-medium">{b.order.text}</span><PriorityTag priority={b.order.priority} /></div>
                   <div className="truncate text-[12px] text-muted">{b.order.reason}</div>
                 </div>
                 <OrderStatus b={b} />
@@ -405,6 +427,7 @@ function Orders({ pid, orders, onOpenOrder, onSigned }: { pid: string; orders: B
               <tr key={b.order.order_id} className="border-b border-line last:border-b-0">
                 <td className="px-4 py-3 align-top">
                   <div className="font-medium">{b.order.text}</div>
+                  <OrderMeta b={b} />
                   <div className="num text-[11.5px] text-subtle">{b.order.authored ?? ""} {b.approval?.fhir.service_request ? `· ${b.approval.fhir.service_request}` : ""}</div>
                 </td>
                 <td className="hidden max-w-[320px] px-2 py-3 align-top text-muted md:table-cell">{b.order.reason}</td>

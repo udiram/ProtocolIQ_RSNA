@@ -63,6 +63,15 @@ class PatientSummary(BaseModel):
     on_dialysis: bool = False
     has_acute_kidney_injury: bool = False
     prior_imaging: list[PriorStudy] = Field(default_factory=list)
+    mrn: str | None = None
+    weight_kg: float | None = None  # latest body weight (LOINC 29463-7)
+    height_cm: float | None = None  # latest body height (LOINC 8302-2)
+    bmi: float | None = None  # latest BMI (LOINC 39156-5), or computed from weight and height
+    weight_date: dt.date | None = None
+
+    @property
+    def weight_lb(self) -> float | None:
+        return round(self.weight_kg / 0.45359237) if self.weight_kg else None
 
 
 class ImagingOrder(BaseModel):
@@ -72,6 +81,9 @@ class ImagingOrder(BaseModel):
     reason: str | None = None  # clinical indication, e.g. "pancreatic mass on ultrasound"
     status: str | None = None
     authored: dt.date | None = None
+    priority: str | None = None  # FHIR ServiceRequest.priority: routine | urgent | asap | stat
+    requester: str | None = None  # ordering specialty or clinician
+    setting: str | None = None  # e.g. "ED · Emergency Dept"
     raw: dict[str, Any] = Field(default_factory=dict, exclude=True)
 
 

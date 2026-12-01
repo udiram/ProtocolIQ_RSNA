@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { Brief } from "../api";
 import { egfrTone, sexShort } from "../format";
 import { Badge, Card, Skeleton, cx } from "../ui";
-import { ProtocolIQButton } from "./Chart";
+import { OrderMeta, ProtocolIQButton } from "./Chart";
 
 const TEXT = { ok: "text-ok", warn: "text-warn", risk: "text-risk", info: "text-fg-2", neutral: "text-fg-2", accent: "text-accent" } as const;
 
@@ -13,7 +13,7 @@ export function Queue({ briefs, loading, onOpen }: { briefs: Brief[]; loading: b
   const [show, setShow] = useState<"pending" | "approved">("pending");
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return briefs.filter((b) => b.status === show && (!s || [b.order.text, b.order.reason, b.patient?.name].some((x) => x?.toLowerCase().includes(s))));
+    return briefs.filter((b) => b.status === show && (!s || [b.order.text, b.order.reason, b.patient?.name, b.order.setting, b.order.priority].some((x) => x?.toLowerCase().includes(s))));
   }, [briefs, q, show]);
   const counts = { pending: briefs.filter((b) => b.status === "pending").length, approved: briefs.filter((b) => b.status === "approved").length };
   return (
@@ -56,7 +56,10 @@ export function Queue({ briefs, loading, onOpen }: { briefs: Brief[]; loading: b
                   <div className="font-medium">{b.patient?.name ?? "…"}</div>
                   <div className="text-[11.5px] text-subtle">{b.patient?.age != null ? `${b.patient.age}${sexShort(b.patient.sex)}` : ""}</div>
                 </td>
-                <td className="px-2 py-3 align-top">{b.order.text}</td>
+                <td className="px-2 py-3 align-top">
+                  <div>{b.order.text}</div>
+                  <OrderMeta b={b} />
+                </td>
                 <td className="hidden max-w-[360px] px-2 py-3 align-top text-muted lg:table-cell">{b.order.reason}</td>
                 <td className="px-2 py-3 align-top">
                   {b.patient ? <span className={cx("num", TEXT[egfrTone(b.patient.egfr)])}>{b.patient.egfr ? b.patient.egfr.value.toFixed(0) : "—"}</span> : ""}

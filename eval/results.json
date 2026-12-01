@@ -1,0 +1,347 @@
+{
+ "correct": 20,
+ "total": 20,
+ "rows": [
+  {
+   "id": "E01",
+   "exam_ordered": "CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 171,
+   "expected": "Abd/Pelvis (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "abd-pelvis-dual-energy-under-250-lbs"
+   ],
+   "picked": "abd-pelvis-dual-energy-under-250-lbs",
+   "picked_name": "Abd/Pelvis - (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen and pelvis with IV contrast",
+   "contrast": "ok",
+   "seconds": 27.9
+  },
+  {
+   "id": "E02",
+   "exam_ordered": "CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 268,
+   "expected": "Abd/Pelvis (Over 250 lbs)",
+   "expected_ids": [
+    "abd-pelvis-over-250-lbs"
+   ],
+   "picked": "abd-pelvis-over-250-lbs",
+   "picked_name": "Abd/Pelvis- (Over 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen and pelvis with IV contrast",
+   "contrast": "ok",
+   "seconds": 27.3
+  },
+  {
+   "id": "E03",
+   "exam_ordered": "CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 188,
+   "expected": "High Image Quality Cancer Follow-up Abd/Pelvis",
+   "expected_ids": [
+    "high-image-quality-cancer-follow-up-abd-pelvis-all-sizes"
+   ],
+   "picked": "high-image-quality-cancer-follow-up-abd-pelvis-all-sizes",
+   "picked_name": "High Image Quality Cancer Follow-up Abd/Pelvis (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen and pelvis with IV contrast",
+   "contrast": "ok",
+   "seconds": 28.7
+  },
+  {
+   "id": "E04",
+   "exam_ordered": "CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 149,
+   "expected": "Abd-Liver - Biphasic (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "abd-liver-biphasic-dual-energy-under-250-lbs"
+   ],
+   "picked": "abd-liver-biphasic-dual-energy-under-250-lbs",
+   "picked_name": "Abd-Liver - Biphasic (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen with IV contrast",
+   "contrast": "ok",
+   "seconds": 28.3
+  },
+  {
+   "id": "E05",
+   "exam_ordered": "CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 162,
+   "expected": "Abd - Pancreas Cancer (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "abd-pancreas-cancer-dual-energy-under-250-lbs"
+   ],
+   "picked": "abd-pancreas-cancer-dual-energy-under-250-lbs",
+   "picked_name": "Abd - Pancreas Cancer (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen with IV contrast multiphase",
+   "contrast": "ok",
+   "seconds": 11.2
+  },
+  {
+   "id": "E06",
+   "exam_ordered": "CT ABDOMEN W IV CONTRAST",
+   "weight_lb": 204,
+   "expected": "Abd-Liver - HCC (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "abd-liver-hcc-dual-energy-under-250-lbs"
+   ],
+   "picked": "abd-liver-hcc-dual-energy-under-250-lbs",
+   "picked_name": "Abd-Liver - HCC (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen with IV contrast multiphase",
+   "contrast": "ok",
+   "seconds": 9.9
+  },
+  {
+   "id": "E07",
+   "exam_ordered": "CT ABDOMEN PELVIS W & W/ O IV CONTRAST",
+   "weight_lb": 212,
+   "expected": "Abd/Pelvis - Kidney Tumor (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "abd-pelvis-kidney-tumor-dual-energy-under-250-lbs"
+   ],
+   "picked": "abd-pelvis-kidney-tumor-dual-energy-under-250-lbs",
+   "picked_name": "Abd/Pelvis - Kidney Tumor (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen without and with IV contrast",
+   "contrast": "ok",
+   "seconds": 10.9
+  },
+  {
+   "id": "E08",
+   "exam_ordered": "CT UROGRAPHY W & W/O IV CONTRAST",
+   "weight_lb": 196,
+   "expected": "Urothelial Tumor Follow-Up (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "urothelial-tumor-follow-up-dual-energy-under-250-lbs"
+   ],
+   "picked": "urothelial-tumor-follow-up-dual-energy-under-250-lbs",
+   "picked_name": "Urothelial Tumor Follow-Up (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTU without and with IV contrast",
+   "contrast": "ok",
+   "seconds": 16.3
+  },
+  {
+   "id": "E09",
+   "exam_ordered": "CT FLANK PAIN",
+   "weight_lb": 143,
+   "expected": "Abd/Pelvis - Flank Pain",
+   "expected_ids": [
+    "abd-pelvis-flank-pain-all-sizes"
+   ],
+   "picked": "abd-pelvis-flank-pain-all-sizes",
+   "picked_name": "Abd/Pelvis - Flank Pain (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT abdomen and pelvis without IV contrast",
+   "contrast": "not_needed",
+   "seconds": 10.9
+  },
+  {
+   "id": "E10",
+   "exam_ordered": "CT ANGIO ABDOMEN & PELVIS",
+   "weight_lb": 167,
+   "expected": "CTA Abd/Pelvis - Active Bleeder (Dual Energy) (Under 250 lbs)",
+   "expected_ids": [
+    "cta-abd-pelvis-active-bleeder-dual-energy-under-250-lbs"
+   ],
+   "picked": "cta-abd-pelvis-active-bleeder-dual-energy-under-250-lbs",
+   "picked_name": "CTA Abd/Pelvis - Active Bleeder (Dual Energy) (Under 250 lbs)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA abdomen and pelvis without and with IV contrast",
+   "contrast": "high_risk",
+   "seconds": 11.6
+  },
+  {
+   "id": "E11",
+   "exam_ordered": "CT ANGIO CHEST PE PROTOCOL",
+   "weight_lb": 231,
+   "expected": "Chest - CTPA for PE",
+   "expected_ids": [
+    "chest-ctpa-for-pe-all-sizes"
+   ],
+   "picked": "chest-ctpa-for-pe-all-sizes",
+   "picked_name": "Chest - CTPA for PE (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA pulmonary arteries with IV contrast",
+   "contrast": "ok",
+   "seconds": 11.2
+  },
+  {
+   "id": "E12",
+   "exam_ordered": "CT ANGIO CHEST PE PROTOCOL + CT ABDOMEN PELVIS W IV CONTRAST",
+   "weight_lb": 158,
+   "expected": "CTPA for PE with Abd/Pelvis",
+   "expected_ids": [
+    "ctpa-for-pe-with-abd-pelvis-all-sizes"
+   ],
+   "picked": "ctpa-for-pe-with-abd-pelvis-all-sizes",
+   "picked_name": "CTPA for PE with Abd/Pelvis (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA pulmonary arteries with IV contrast",
+   "contrast": "ok",
+   "seconds": 11.6
+  },
+  {
+   "id": "E13",
+   "exam_ordered": "CT CHEST W/ O IV CONTRAST W/CAD",
+   "weight_lb": 136,
+   "expected": "Chest - (Routine and High-Resolution)",
+   "expected_ids": [
+    "chest-routine-and-high-resolution-all-sizes"
+   ],
+   "picked": "chest-routine-and-high-resolution-all-sizes",
+   "picked_name": "Chest - (Routine and High-Resolution) (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT chest without IV contrast high-resolution",
+   "contrast": "not_needed",
+   "seconds": 11.7
+  },
+  {
+   "id": "E14",
+   "exam_ordered": "CT CHEST FOR LUNG CANCER SCREENING-LOW DOSE W/CAD",
+   "weight_lb": 201,
+   "expected": "Chest - Low Dose Follow-up/Screening",
+   "expected_ids": [
+    "chest-low-dose-follow-up-screening-all-sizes"
+   ],
+   "picked": "chest-low-dose-follow-up-screening-all-sizes",
+   "picked_name": "Chest - Low Dose Follow-up/Screening (All Sizes)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CT chest without IV contrast screening",
+   "contrast": "not_needed",
+   "seconds": 12.2
+  },
+  {
+   "id": "E15",
+   "exam_ordered": "CT HEAD W/ O IV CONTRAST",
+   "weight_lb": 128,
+   "expected": "Brain - Routine (Helical Mode)",
+   "expected_ids": [
+    "brain-routine-helical-mode"
+   ],
+   "picked": "brain-routine-helical-mode",
+   "picked_name": "Brain - Routine (Helical Mode)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": null,
+   "contrast": "not_needed",
+   "seconds": 8.0
+  },
+  {
+   "id": "E16",
+   "exam_ordered": "CT CERVICAL SPINE W/ O IV CONTRAST",
+   "weight_lb": 119,
+   "expected": "Adult Cervical Spine (without Metal)",
+   "expected_ids": [
+    "adult-cervical-spine-without-metal"
+   ],
+   "picked": "adult-cervical-spine-without-metal",
+   "picked_name": "Adult Cervical Spine (without Metal)",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": null,
+   "contrast": "not_needed",
+   "seconds": 9.6
+  },
+  {
+   "id": "E17",
+   "exam_ordered": "STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION",
+   "weight_lb": 176,
+   "expected": "Stroke Deluxe - Total Cerebrovascular",
+   "expected_ids": [
+    "stroke-deluxe-total-cerebrovascular"
+   ],
+   "picked": "stroke-deluxe-total-cerebrovascular",
+   "picked_name": "Stroke Deluxe - Total Cerebrovascular",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA head with IV contrast",
+   "contrast": "ok",
+   "seconds": 11.3
+  },
+  {
+   "id": "E18",
+   "exam_ordered": "CT NECK W IV CONTRAST",
+   "weight_lb": 152,
+   "expected": "Adult Neck - Routine with Limited GSI Series",
+   "expected_ids": [
+    "adult-neck-routine-with-limited-gsi-series"
+   ],
+   "picked": "adult-neck-routine-with-limited-gsi-series",
+   "picked_name": "Adult Neck - Routine with Limited GSI Series",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": null,
+   "contrast": "precautions",
+   "seconds": 9.5
+  },
+  {
+   "id": "E19",
+   "exam_ordered": "CTA CORONARY ARTERIES W QUANTITATIVE CALCIUM",
+   "weight_lb": 164,
+   "expected": "Coronary",
+   "expected_ids": [
+    "coronary"
+   ],
+   "picked": "coronary",
+   "picked_name": "Coronary",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA coronary arteries with IV contrast",
+   "contrast": "ok",
+   "seconds": 9.0
+  },
+  {
+   "id": "E20",
+   "exam_ordered": "CT ANGIO CHEST ABDOMEN & PELVIS W/CAD",
+   "weight_lb": 159,
+   "expected": "TAVR",
+   "expected_ids": [
+    "tavr",
+    "tavr-p733"
+   ],
+   "picked": "tavr",
+   "picked_name": "TAVR",
+   "correct": true,
+   "right_family_wrong_size": false,
+   "protocol_cited": true,
+   "acr_exam": "CTA chest abdomen pelvis with IV contrast",
+   "contrast": "ok",
+   "seconds": 10.4
+  }
+ ]
+}

@@ -10,6 +10,7 @@ from protocoliq.models import Allergy, CodedItem, ImagingOrder, LabValue, Patien
 
 EGFR_LOINC = {"33914-3", "48642-3", "48643-1", "62238-1", "98979-8", "88293-6", "88294-4", "50044-7"}
 CREATININE_LOINC = {"2160-0", "38483-4"}
+WEIGHT_LOINC, HEIGHT_LOINC, BMI_LOINC = {"29463-7"}, {"8302-2"}, {"39156-5"}
 
 IODINATED_CONTRAST_TERMS = (
     "iodinated contrast", "contrast media", "contrast medium", "radiocontrast", "iodine contrast",
@@ -76,6 +77,28 @@ def _human_name(p: dict) -> str:
 
 
 # ---------------------------------------------------------------- builders
+
+
+def _to_kg(lab: LabValue | None) -> float | None:
+    if not lab:
+        return None
+    u = (lab.unit or "kg").lower()
+    return round(lab.value * 0.45359237, 1) if u in ("[lb_av]", "lb", "lbs", "pounds") else round(lab.value, 1)
+
+
+def _to_cm(lab: LabValue | None) -> float | None:
+    if not lab:
+        return None
+    u = (lab.unit or "cm").lower()
+    return round(lab.value * 2.54, 1) if u in ("[in_i]", "in", "inches") else round(lab.value, 1)
+
+
+def _mrn(p: dict) -> str | None:
+    for i in p.get("identifier", []):
+        if any(c.get("code") == "MR" for c in (i.get("type") or {}).get("coding", [])):
+            return i.get("value")
+    return None
+
 
 
 def _latest_lab(obs: list[dict], codes: set[str]) -> LabValue | None:
@@ -148,6 +171,7 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
     allergies_raw = list(client.search("AllergyIntolerance", q))
     meds_raw = list(client.search("MedicationRequest", {**q, "status": "active"}))
     labs_raw = list(client.search("Observation", {**q, "code": ",".join(sorted(EGFR_LOINC | CREATININE_LOINC))}))
+    vitals_raw = list(client.search("Observation", {**q, "code": ",".join(sorted(WEIGHT_LOINC | HEIGHT_LOINC | BMI_LOINC))}, max_pages=2))
     studies_raw = list(client.search("ImagingStudy", q, max_pages=1))
 
     conditions = [
@@ -160,6 +184,10 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
     ]
     meds = [_medication(m) for m in meds_raw]
     cond_text = " | ".join(c.display.lower() for c in conditions)
+    weight, height, bmi = (_latest_lab(vitals_raw, c) for c in (WEIGHT_LOINC, HEIGHT_LOINC, BMI_LOINC))
+    weight_kg = _to_kg(weight)
+    height_cm = _to_cm(height)
+    bmi_v = round(bmi.value, 1) if bmi else (round(weight_kg / (height_cm / 100) ** 2, 1) if weight_kg and height_cm else None)
 
     return PatientSummary(
         patient_id=patient_id,
@@ -176,6 +204,8 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
         on_dialysis=any(t in cond_text for t in DIALYSIS_TERMS),
         has_acute_kidney_injury=any(t in cond_text for t in AKI_TERMS),
         prior_imaging=sorted((_prior_study(s) for s in studies_raw), key=lambda s: s.date or dt.date.min, reverse=True),
+        mrn=_mrn(patient),
+        weight_kg=weight_kg, height_cm=height_cm, bmi=bmi_v, weight_date=weight.date if weight else None,
     )
 
 
@@ -192,5 +222,6 @@ def order_from_fhir(sr: dict[str, Any]) -> ImagingOrder:
         reason="; ".join(r for r in reasons if r) or None,
         status=sr.get("status"),
         authored=_date(sr.get("authoredOn")),
+        priority=sr.get("priority"),
         raw=sr,
     )

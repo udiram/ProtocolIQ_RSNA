@@ -1,0 +1,864 @@
+{
+ "about": {
+  "what": "Twenty CT orders for the ProtocolIQ worklist. No real patient is represented.",
+  "real": "Exam names, reason-for-exam entries and indication wording are real, but only values shared by at least 20 orders from at least 10 patients.",
+  "invented": "Names, MRNs, dates of birth, age, sex, weight, height, location, labs, allergies, problems and medications.",
+  "protocols": "Dual energy (GSI) versions where the UW manual makes them the default under 250 lbs. GE numbers from the UW Revolution Apex Elite manual, revision 11.",
+  "made_on": "2026-11-30"
+ },
+ "cases": [
+  {
+   "id": "E01",
+   "patient": {
+    "name": "Odalys Brennecke",
+    "mrn": "SYN-1001",
+    "sex": "female",
+    "age": 46,
+    "date_of_birth": "1980-03-14",
+    "weight_lb": 171,
+    "height_in": 65,
+    "bmi": 28.5
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 1,
+    "reason_for_exam": "LLQ abdominal pain",
+    "indication": "llq pain"
+   },
+   "labs": {
+    "egfr": 92,
+    "creatinine_mg_dl": 0.75,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Hypertension"
+   ],
+   "medications": [
+    "Lisinopril"
+   ],
+   "expected": {
+    "protocol": "Abd/Pelvis (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.1"
+   }
+  },
+  {
+   "id": "E02",
+   "patient": {
+    "name": "Cornelius Haverkamp",
+    "mrn": "SYN-1002",
+    "sex": "male",
+    "age": 71,
+    "date_of_birth": "1955-11-02",
+    "weight_lb": 268,
+    "height_in": 70,
+    "bmi": 38.4
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 2,
+    "reason_for_exam": "Bowel obstruction suspected",
+    "indication": "abd pain"
+   },
+   "labs": {
+    "egfr": 64,
+    "creatinine_mg_dl": 1.15,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Prior colectomy",
+    "Coronary artery disease",
+    "Obesity"
+   ],
+   "medications": [
+    "Aspirin",
+    "Atorvastatin"
+   ],
+   "expected": {
+    "protocol": "Abd/Pelvis (Over 250 lbs)",
+    "ge_number": "6.1/6.2/6.3"
+   }
+  },
+  {
+   "id": "E03",
+   "patient": {
+    "name": "Thaddeus Okonjo",
+    "mrn": "SYN-1003",
+    "sex": "male",
+    "age": 67,
+    "date_of_birth": "1959-07-21",
+    "weight_lb": 188,
+    "height_in": 70,
+    "bmi": 27.0
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Cancer Center"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Medical Oncology",
+    "ordered_hours_ago": 30,
+    "reason_for_exam": "Colon cancer, stage IV, monitor",
+    "indication": "evaluate for metastatic disease progression"
+   },
+   "labs": {
+    "egfr": 78,
+    "creatinine_mg_dl": 1.0,
+    "resulted_days_ago": 6
+   },
+   "allergies": [],
+   "problems": [
+    "Colon cancer with liver metastases",
+    "Type 2 diabetes"
+   ],
+   "medications": [
+    "Capecitabine",
+    "Metformin"
+   ],
+   "expected": {
+    "protocol": "High Image Quality Cancer Follow-up Abd/Pelvis",
+    "ge_number": "6.7/6.8/6.9"
+   }
+  },
+  {
+   "id": "E04",
+   "patient": {
+    "name": "Marisol Tennenbaum",
+    "mrn": "SYN-1004",
+    "sex": "female",
+    "age": 71,
+    "date_of_birth": "1955-01-30",
+    "weight_lb": 149,
+    "height_in": 64,
+    "bmi": 25.6
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Urology Clinic"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Urology",
+    "ordered_hours_ago": 52,
+    "reason_for_exam": "Kidney cancer, post nephrectomy, monitor",
+    "indication": "renal cell carcinoma"
+   },
+   "labs": {
+    "egfr": 47,
+    "creatinine_mg_dl": 1.2,
+    "resulted_days_ago": 12
+   },
+   "allergies": [],
+   "problems": [
+    "Renal cell carcinoma, post right nephrectomy",
+    "Solitary kidney",
+    "Hypertension"
+   ],
+   "medications": [
+    "Amlodipine"
+   ],
+   "expected": {
+    "protocol": "Abd-Liver - Biphasic (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.25"
+   }
+  },
+  {
+   "id": "E05",
+   "patient": {
+    "name": "Ignatius Vandermolen",
+    "mrn": "SYN-1005",
+    "sex": "male",
+    "age": 74,
+    "date_of_birth": "1952-09-08",
+    "weight_lb": 162,
+    "height_in": 69,
+    "bmi": 23.9
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Surgery Clinic"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "ASAP",
+    "ordering_specialty": "General Surgery",
+    "ordered_hours_ago": 20,
+    "reason_for_exam": "Pancreatic cancer, staging",
+    "indication": "pancreatic cancer"
+   },
+   "labs": {
+    "egfr": 84,
+    "creatinine_mg_dl": 0.9,
+    "resulted_days_ago": 2
+   },
+   "allergies": [],
+   "problems": [
+    "Pancreatic head mass",
+    "Obstructive jaundice"
+   ],
+   "medications": [
+    "Pantoprazole"
+   ],
+   "expected": {
+    "protocol": "Abd - Pancreas Cancer (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.40"
+   }
+  },
+  {
+   "id": "E06",
+   "patient": {
+    "name": "Rosalind Achterberg",
+    "mrn": "SYN-1006",
+    "sex": "female",
+    "age": 63,
+    "date_of_birth": "1963-05-17",
+    "weight_lb": 204,
+    "height_in": 66,
+    "bmi": 32.9
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Liver Clinic"
+   },
+   "order": {
+    "exam": "CT ABDOMEN W IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Gastroenterology",
+    "ordered_hours_ago": 44,
+    "reason_for_exam": "Hepatocellular carcinoma, monitor",
+    "indication": "hcc"
+   },
+   "labs": {
+    "egfr": 95,
+    "creatinine_mg_dl": 0.7,
+    "resulted_days_ago": 9
+   },
+   "allergies": [
+    "Sulfa antibiotics: rash"
+   ],
+   "problems": [
+    "Cirrhosis",
+    "Hepatocellular carcinoma, post ablation"
+   ],
+   "medications": [
+    "Furosemide",
+    "Spironolactone"
+   ],
+   "expected": {
+    "protocol": "Abd-Liver - HCC (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.82"
+   }
+  },
+  {
+   "id": "E07",
+   "patient": {
+    "name": "Anselm Rutkowski",
+    "mrn": "SYN-1007",
+    "sex": "male",
+    "age": 69,
+    "date_of_birth": "1956-12-11",
+    "weight_lb": 212,
+    "height_in": 71,
+    "bmi": 29.6
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Urology Clinic"
+   },
+   "order": {
+    "exam": "CT ABDOMEN PELVIS W & W/ O IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Urology",
+    "ordered_hours_ago": 70,
+    "reason_for_exam": "Renal mass/cyst, indeterminate",
+    "indication": "renal mass"
+   },
+   "labs": {
+    "egfr": 58,
+    "creatinine_mg_dl": 1.3,
+    "resulted_days_ago": 15
+   },
+   "allergies": [],
+   "problems": [
+    "Indeterminate left renal mass",
+    "Hypertension"
+   ],
+   "medications": [
+    "Losartan"
+   ],
+   "expected": {
+    "protocol": "Abd/Pelvis - Kidney Tumor (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.49"
+   }
+  },
+  {
+   "id": "E08",
+   "patient": {
+    "name": "Bartholomew Nakagawa",
+    "mrn": "SYN-1008",
+    "sex": "male",
+    "age": 76,
+    "date_of_birth": "1950-04-03",
+    "weight_lb": 196,
+    "height_in": 69,
+    "bmi": 28.9
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Urology Clinic"
+   },
+   "order": {
+    "exam": "CT UROGRAPHY W & W/O IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Urology",
+    "ordered_hours_ago": 26,
+    "reason_for_exam": "Bladder cancer, invasive, monitor",
+    "indication": "history of urothelial carcinoma, high risk"
+   },
+   "labs": {
+    "egfr": 55,
+    "creatinine_mg_dl": 1.3,
+    "resulted_days_ago": 7
+   },
+   "allergies": [],
+   "problems": [
+    "Bladder cancer",
+    "Chronic kidney disease stage 3a",
+    "Former smoker"
+   ],
+   "medications": [
+    "Tamsulosin"
+   ],
+   "expected": {
+    "protocol": "Urothelial Tumor Follow-Up (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.70"
+   }
+  },
+  {
+   "id": "E09",
+   "patient": {
+    "name": "Delphine Auerbach",
+    "mrn": "SYN-1009",
+    "sex": "female",
+    "age": 52,
+    "date_of_birth": "1974-08-26",
+    "weight_lb": 143,
+    "height_in": 64,
+    "bmi": 24.5
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT FLANK PAIN",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 1,
+    "reason_for_exam": "Abdominal/flank pain, stone suspected",
+    "indication": "left flank pain"
+   },
+   "labs": {
+    "egfr": 38,
+    "creatinine_mg_dl": 1.6,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Nephrolithiasis",
+    "Chronic kidney disease stage 3b"
+   ],
+   "medications": [
+    "Hydrochlorothiazide"
+   ],
+   "expected": {
+    "protocol": "Abd/Pelvis - Flank Pain",
+    "ge_number": "6.10/6.11/6.12"
+   }
+  },
+  {
+   "id": "E10",
+   "patient": {
+    "name": "Evander Lindqvist",
+    "mrn": "SYN-1010",
+    "sex": "male",
+    "age": 82,
+    "date_of_birth": "1944-02-19",
+    "weight_lb": 167,
+    "height_in": 69,
+    "bmi": 24.7
+   },
+   "encounter": {
+    "patient_class": "Inpatient",
+    "location": "Medicine Ward"
+   },
+   "order": {
+    "exam": "CT ANGIO ABDOMEN & PELVIS",
+    "priority": "STAT",
+    "ordering_specialty": "Hospitalist",
+    "ordered_hours_ago": 0,
+    "reason_for_exam": "Lower GI bleed",
+    "indication": "gi bleed"
+   },
+   "labs": {
+    "egfr": 28,
+    "creatinine_mg_dl": 2.1,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Atrial fibrillation",
+    "Chronic kidney disease stage 4",
+    "Type 2 diabetes",
+    "Diverticulosis"
+   ],
+   "medications": [
+    "Apixaban",
+    "Metformin"
+   ],
+   "expected": {
+    "protocol": "CTA Abd/Pelvis - Active Bleeder (Dual Energy) (Under 250 lbs)",
+    "ge_number": "6.79"
+   }
+  },
+  {
+   "id": "E11",
+   "patient": {
+    "name": "Leopold Castellanos",
+    "mrn": "SYN-1011",
+    "sex": "male",
+    "age": 58,
+    "date_of_birth": "1968-06-05",
+    "weight_lb": 231,
+    "height_in": 70,
+    "bmi": 33.1
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT ANGIO CHEST PE PROTOCOL",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 1,
+    "reason_for_exam": "Pulmonary embolism (PE) suspected, low to intermediate prob, positive D-dimer",
+    "indication": "shortness of breath"
+   },
+   "labs": {
+    "egfr": 74,
+    "creatinine_mg_dl": 1.1,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Prior deep vein thrombosis",
+    "Obesity"
+   ],
+   "medications": [],
+   "expected": {
+    "protocol": "Chest - CTPA for PE",
+    "ge_number": "5.16/5.17/5.18"
+   }
+  },
+  {
+   "id": "E12",
+   "patient": {
+    "name": "Philippa Stroganov",
+    "mrn": "SYN-1012",
+    "sex": "female",
+    "age": 64,
+    "date_of_birth": "1962-10-23",
+    "weight_lb": 158,
+    "height_in": 63,
+    "bmi": 28.0
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT ANGIO CHEST PE PROTOCOL + CT ABDOMEN PELVIS W IV CONTRAST",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 2,
+    "reason_for_exam": "Pulmonary embolism (PE) suspected, high prob",
+    "indication": "abdominal pain"
+   },
+   "labs": {
+    "egfr": 81,
+    "creatinine_mg_dl": 0.8,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Ovarian cancer on chemotherapy"
+   ],
+   "medications": [
+    "Ondansetron"
+   ],
+   "expected": {
+    "protocol": "CTPA for PE with Abd/Pelvis",
+    "ge_number": "5.19/5.20/5.21"
+   }
+  },
+  {
+   "id": "E13",
+   "patient": {
+    "name": "Henrietta Okafor-Lindt",
+    "mrn": "SYN-1013",
+    "sex": "female",
+    "age": 72,
+    "date_of_birth": "1954-03-29",
+    "weight_lb": 136,
+    "height_in": 62,
+    "bmi": 24.9
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Pulmonary Clinic"
+   },
+   "order": {
+    "exam": "CT CHEST W/ O IV CONTRAST W/CAD",
+    "priority": "Routine",
+    "ordering_specialty": "Pulmonology",
+    "ordered_hours_ago": 90,
+    "reason_for_exam": "Diffuse/interstitial lung disease",
+    "indication": "ild"
+   },
+   "labs": {
+    "egfr": 69,
+    "creatinine_mg_dl": 0.85,
+    "resulted_days_ago": 40
+   },
+   "allergies": [],
+   "problems": [
+    "Interstitial lung disease",
+    "Rheumatoid arthritis"
+   ],
+   "medications": [
+    "Prednisone",
+    "Mycophenolate"
+   ],
+   "expected": {
+    "protocol": "Chest - (Routine and High-Resolution)",
+    "ge_number": "5.1/5.2/5.3"
+   }
+  },
+  {
+   "id": "E14",
+   "patient": {
+    "name": "Montgomery Dalgaard",
+    "mrn": "SYN-1014",
+    "sex": "male",
+    "age": 66,
+    "date_of_birth": "1960-07-07",
+    "weight_lb": 201,
+    "height_in": 71,
+    "bmi": 28.0
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Primary Care"
+   },
+   "order": {
+    "exam": "CT CHEST FOR LUNG CANCER SCREENING-LOW DOSE W/CAD",
+    "priority": "Routine",
+    "ordering_specialty": "Family Medicine",
+    "ordered_hours_ago": 120,
+    "reason_for_exam": "Lung cancer screening",
+    "indication": "lung cancer screening"
+   },
+   "labs": {
+    "egfr": 88,
+    "creatinine_mg_dl": 0.9,
+    "resulted_days_ago": 60
+   },
+   "allergies": [],
+   "problems": [
+    "Tobacco use, 40 pack-years",
+    "COPD"
+   ],
+   "medications": [
+    "Tiotropium"
+   ],
+   "expected": {
+    "protocol": "Chest - Low Dose Follow-up/Screening",
+    "ge_number": "5.10/5.11/5.12"
+   }
+  },
+  {
+   "id": "E15",
+   "patient": {
+    "name": "Wilhelmina Castaneda",
+    "mrn": "SYN-1015",
+    "sex": "female",
+    "age": 79,
+    "date_of_birth": "1946-12-01",
+    "weight_lb": 128,
+    "height_in": 61,
+    "bmi": 24.2
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT HEAD W/ O IV CONTRAST",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 1,
+    "reason_for_exam": "Mental status change, unknown cause",
+    "indication": "ams"
+   },
+   "labs": {
+    "egfr": 61,
+    "creatinine_mg_dl": 0.9,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Dementia",
+    "Hypertension"
+   ],
+   "medications": [
+    "Donepezil"
+   ],
+   "expected": {
+    "protocol": "Brain - Routine (Helical Mode)",
+    "ge_number": "1.1"
+   }
+  },
+  {
+   "id": "E16",
+   "patient": {
+    "name": "Georgiana Petrakis",
+    "mrn": "SYN-1016",
+    "sex": "female",
+    "age": 84,
+    "date_of_birth": "1942-05-12",
+    "weight_lb": 119,
+    "height_in": 60,
+    "bmi": 23.2
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "CT CERVICAL SPINE W/ O IV CONTRAST",
+    "priority": "STAT",
+    "ordering_specialty": "Emergency Medicine",
+    "ordered_hours_ago": 1,
+    "reason_for_exam": "Neck pain, recent trauma",
+    "indication": "fall on thinners"
+   },
+   "labs": {
+    "egfr": 52,
+    "creatinine_mg_dl": 1.0,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Atrial fibrillation",
+    "Osteoporosis"
+   ],
+   "medications": [
+    "Warfarin",
+    "Alendronate"
+   ],
+   "expected": {
+    "protocol": "Adult Cervical Spine (without Metal)",
+    "ge_number": "3.16/3.17/3.18"
+   }
+  },
+  {
+   "id": "E17",
+   "patient": {
+    "name": "Augustin Ferreira-Holt",
+    "mrn": "SYN-1017",
+    "sex": "male",
+    "age": 77,
+    "date_of_birth": "1949-09-30",
+    "weight_lb": 176,
+    "height_in": 68,
+    "bmi": 26.8
+   },
+   "encounter": {
+    "patient_class": "ED",
+    "location": "Emergency Dept"
+   },
+   "order": {
+    "exam": "STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION",
+    "priority": "STAT",
+    "ordering_specialty": "Neurology",
+    "ordered_hours_ago": 0,
+    "reason_for_exam": "Neuro deficit, acute, stroke suspected",
+    "indication": "stroke"
+   },
+   "labs": {
+    "egfr": 66,
+    "creatinine_mg_dl": 1.1,
+    "resulted_days_ago": 0
+   },
+   "allergies": [],
+   "problems": [
+    "Hypertension",
+    "Hyperlipidemia"
+   ],
+   "medications": [
+    "Atorvastatin"
+   ],
+   "expected": {
+    "protocol": "Stroke Deluxe - Total Cerebrovascular",
+    "ge_number": "1.6"
+   }
+  },
+  {
+   "id": "E18",
+   "patient": {
+    "name": "Seraphina Maddox",
+    "mrn": "SYN-1018",
+    "sex": "female",
+    "age": 64,
+    "date_of_birth": "1962-02-08",
+    "weight_lb": 152,
+    "height_in": 65,
+    "bmi": 25.3
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "ENT Clinic"
+   },
+   "order": {
+    "exam": "CT NECK W IV CONTRAST",
+    "priority": "Routine",
+    "ordering_specialty": "Otolaryngology",
+    "ordered_hours_ago": 75,
+    "reason_for_exam": "Metastatic disease evaluation",
+    "indication": "evaluate for metastatic disease progression"
+   },
+   "labs": {
+    "egfr": 81,
+    "creatinine_mg_dl": 0.8,
+    "resulted_days_ago": 14
+   },
+   "allergies": [
+    "Iodinated contrast: hives after a CT 5 years ago"
+   ],
+   "problems": [
+    "Squamous cell carcinoma of the tonsil, treated",
+    "Former smoker"
+   ],
+   "medications": [
+    "Levothyroxine"
+   ],
+   "expected": {
+    "protocol": "Adult Neck - Routine with Limited GSI Series",
+    "ge_number": "3.1/3.2/3.3"
+   }
+  },
+  {
+   "id": "E19",
+   "patient": {
+    "name": "Clementine Abernathy",
+    "mrn": "SYN-1019",
+    "sex": "female",
+    "age": 59,
+    "date_of_birth": "1967-06-18",
+    "weight_lb": 164,
+    "height_in": 66,
+    "bmi": 26.5
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Cardiology Clinic"
+   },
+   "order": {
+    "exam": "CTA CORONARY ARTERIES W QUANTITATIVE CALCIUM",
+    "priority": "Routine",
+    "ordering_specialty": "Cardiology",
+    "ordered_hours_ago": 100,
+    "reason_for_exam": "Chest pain/anginal equiv, ECGs and troponins normal",
+    "indication": "rule out obstructive cad"
+   },
+   "labs": {
+    "egfr": 90,
+    "creatinine_mg_dl": 0.75,
+    "resulted_days_ago": 20
+   },
+   "allergies": [],
+   "problems": [
+    "Atypical chest pain",
+    "Hyperlipidemia"
+   ],
+   "medications": [
+    "Rosuvastatin"
+   ],
+   "expected": {
+    "protocol": "Coronary",
+    "ge_number": "5.37/5.38/5.39"
+   }
+  },
+  {
+   "id": "E20",
+   "patient": {
+    "name": "Ferdinand Oyelowo",
+    "mrn": "SYN-1020",
+    "sex": "male",
+    "age": 83,
+    "date_of_birth": "1943-01-15",
+    "weight_lb": 159,
+    "height_in": 67,
+    "bmi": 24.9
+   },
+   "encounter": {
+    "patient_class": "Outpatient",
+    "location": "Structural Heart Clinic"
+   },
+   "order": {
+    "exam": "CT ANGIO CHEST ABDOMEN & PELVIS W/CAD",
+    "priority": "Routine",
+    "ordering_specialty": "Cardiology",
+    "ordered_hours_ago": 140,
+    "reason_for_exam": "Pre-TAVR, assess supravalvular aorta/vascular access",
+    "indication": "av replace percutaneous planning, aorta/iliofemoral and valve plane"
+   },
+   "labs": {
+    "egfr": 41,
+    "creatinine_mg_dl": 1.5,
+    "resulted_days_ago": 5
+   },
+   "allergies": [],
+   "problems": [
+    "Severe aortic stenosis",
+    "Chronic kidney disease stage 3b",
+    "Heart failure"
+   ],
+   "medications": [
+    "Furosemide",
+    "Metoprolol"
+   ],
+   "expected": {
+    "protocol": "TAVR",
+    "ge_number": "5.43/5.44/5.45"
+   }
+  }
+ ]
+}

@@ -100,5 +100,19 @@ class FhirClient:
     def put(self, resource: dict) -> dict:
         return self._request("PUT", f"{resource['resourceType']}/{resource['id']}", json=resource).json()
 
+    def transaction(self, resources: list[dict]) -> dict:
+        """PUT many resources in one round trip (HAPI transaction bundle)."""
+        bundle = {"resourceType": "Bundle", "type": "transaction", "entry": [
+            {"resource": r, "request": {"method": "PUT", "url": f"{r['resourceType']}/{r['id']}"}} for r in resources]}
+        return self._request("POST", "", json=bundle).json()
+
+    def exists(self, resource: str, rid: str) -> bool:
+        """Live check, bypassing the offline cache."""
+        try:
+            self._request("GET", f"{resource}/{rid}", max_attempts=2)
+            return True
+        except FhirError:
+            return False
+
     def post(self, resource: dict) -> dict:
         return self._request("POST", resource["resourceType"], json=resource).json()

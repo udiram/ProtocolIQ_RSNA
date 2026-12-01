@@ -103,6 +103,9 @@ export interface Order {
   text: string;
   reason?: string | null;
   authored?: string | null;
+  priority?: "stat" | "asap" | "urgent" | "routine" | null;
+  requester?: string | null;
+  setting?: string | null;
 }
 
 export interface ApprovalRecord {
@@ -156,6 +159,11 @@ export interface PatientSummary {
   on_dialysis: boolean;
   has_acute_kidney_injury: boolean;
   prior_imaging: { date?: string | null; description: string; modality?: string | null }[];
+  mrn?: string | null;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  bmi?: number | null;
+  weight_date?: string | null;
 }
 
 export interface PatientResponse {

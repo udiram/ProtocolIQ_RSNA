@@ -88,13 +88,30 @@ def seed_resources(today: dt.date | None = None) -> list[dict]:
 
 
 def seed(client: FhirClient | None = None) -> list[str]:
-    """PUT every seed resource. Returns 'Type/id' for each one written."""
+    """PUT every seed resource, then the 20-case worklist (one transaction per patient). Returns 'Type/id' written."""
+    from protocoliq import worklist
+
     client = client or FhirClient()
     written = []
     for r in seed_resources():
         client.put(r)
         written.append(f"{r['resourceType']}/{r['id']}")
+    for case in worklist.cases():
+        rs = worklist.fhir_resources(case)
+        try:
+            client.transaction(rs)
+        except Exception:  # noqa: BLE001 - server without transaction support: one PUT at a time
+            for r in rs:
+                client.put(r)
+        written += [f"{r['resourceType']}/{r['id']}" for r in rs]
     return written
+
+
+def needs_seed(client: FhirClient) -> bool:
+    """True after the nightly wipe (the first worklist patient is gone)."""
+    from protocoliq import worklist
+
+    return not client.exists("Patient", worklist.patient_id(worklist.cases()[0]))
 
 
 if __name__ == "__main__":
