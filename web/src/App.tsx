@@ -277,7 +277,7 @@ function AppShell({ onWatch }: { onWatch: () => void }) {
           </header>
 
           <div className="flex min-h-0 flex-1">
-            <main className={cx("scroll-thin min-w-0 flex-1", route.view === "library" || route.view === "queue" ? "overflow-hidden" : "overflow-y-auto")}>
+            <main key={route.view} className={cx("scroll-thin min-w-0 flex-1", route.view === "library" || route.view === "queue" ? "overflow-hidden" : "overflow-y-auto")}>
               <div key={route.view} className={cx("page-in", route.view === "library" || route.view === "queue" ? "h-full" : "min-h-full")}>
               {route.view === "library" && <Library onPassages={addPassages} />}
               {route.view === "about" && <About onWatch={onWatch} />}
