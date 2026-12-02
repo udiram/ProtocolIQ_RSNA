@@ -4,8 +4,8 @@ import { Button } from "./ui";
 import { rememberWalkthrough } from "./walkthrough-state";
 
 const POSTER = "/demo/protocoliq-poster-v1.png";
-const VIDEO = "/demo/protocoliq-demo-v2.mp4";
-const DOWNLOAD = "https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4";
+const VIDEO = "/demo/protocoliq-demo-v3.mp4";
+const DOWNLOAD = VIDEO;
 
 export function WalkthroughPreview({ onWatch }: { onWatch: () => void }) {
   return <section aria-labelledby="demo-preview-title" className="grid gap-5 border-y-2 border-ink py-6 sm:grid-cols-[1fr_1.2fr] sm:items-center sm:gap-8">
@@ -35,15 +35,17 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
     const previous = document.activeElement as HTMLElement | null;
     let alive = true;
     if (modal && !modal.open) modal.showModal();
+    // Set both properties before play: iOS checks the initial media state.
+    if (video) { video.defaultMuted = welcome; video.muted = welcome; }
     video?.play().catch(() => { if (alive) setBlocked(true); });
     return () => { alive = false; video?.pause(); modal?.close(); if (previous?.isConnected) previous.focus(); };
-  }, []);
+  }, [welcome]);
   const playWithSound = () => {
     const video = player.current;
     if (!video) return;
     if (error) { setError(false); video.load(); }
     // Autoplay starts muted; the explicit gesture restarts the narration so no opening words are missed.
-    if (welcome && muted) video.currentTime = 0;
+    if (welcome && muted && video.readyState >= 1) video.currentTime = 0;
     if (video.volume === 0) video.volume = 1;
     video.muted = false; setMuted(false);
     video.play().catch(() => setBlocked(true));
@@ -58,13 +60,14 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
         <button autoFocus onClick={onClose} aria-label="Close walkthrough" title="Close walkthrough" className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-ctl px-3 text-ui font-semibold text-ink-2 hover:bg-hover">{welcome && "Skip"}<X className="size-5" aria-hidden /></button>
       </header>
       <div className="relative bg-ink">
-        <video ref={player} src={VIDEO} poster={POSTER} controls playsInline autoPlay muted={muted} preload="metadata" aria-label="ProtocolIQ narrated product walkthrough" className="aspect-video max-h-[max(160px,calc(100dvh-260px))] w-full object-contain"
-          onPlay={() => { setBlocked(false); setEnded(false); }} onVolumeChange={(e) => setMuted(e.currentTarget.muted)} onError={() => setError(true)} onEnded={() => { setEnded(true); rememberWalkthrough(); }}>
-          <track kind="captions" src="/demo/protocoliq-demo-v1.vtt" srcLang="en" label="English" />
+        <video ref={player} src={VIDEO} poster={POSTER} controls playsInline autoPlay muted={muted} preload="auto" aria-label="ProtocolIQ narrated product walkthrough, with captions included in the video" className="aspect-video max-h-[max(160px,calc(100dvh-260px))] w-full object-contain"
+          onLoadedData={() => setError(false)} onCanPlay={() => setError(false)}
+          onPlay={() => { setError(false); setBlocked(false); setEnded(false); }} onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
+          onError={(e) => { if (e.target === e.currentTarget && e.currentTarget.error && e.currentTarget.error.code !== 1) setError(true); }} onEnded={() => { setEnded(true); rememberWalkthrough(); }}>
           Your browser cannot play this video. <a href={DOWNLOAD}>Download the walkthrough</a>.
         </video>
-        {error && <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink px-6 text-center text-white">
-          <p className="text-lead font-semibold">The walkthrough couldn’t load.</p><p className="max-w-[48ch] text-ui">You can still explore the demo, or open the video separately.</p>
+        {error && <div role="alert" className="flex flex-col items-center justify-center gap-3 bg-ink px-6 py-4 text-center text-white">
+          <p className="text-ui">Tap play to try again, or watch in your browser’s video player.</p>
           <Button variant="outline" onClick={playWithSound}>Try the video again</Button>
           <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ui underline underline-offset-4">Open the video <ExternalLink className="size-3.5" aria-hidden /></a>
         </div>}
