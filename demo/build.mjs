@@ -143,7 +143,7 @@ function matchLine(want, heard, from) {
     const { map, hits, last } = lcs(want, win);
     const score = hits / span;
     if (score >= 0.6 && (!best || score >= best.score - 0.05)) best = { score, map: map.map((m) => (m == null ? null : m + s)), last: last + s };
-    if (best && s > best.last) break;
+    if (best && s > best.last + 3 * span) break; // a re-read comes right after the first try
   }
   return best;
 }

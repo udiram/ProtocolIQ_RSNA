@@ -86,14 +86,14 @@ await beat("07", async () => {
   await r.unring();
   await r.click(plugin.getByRole("button", { name: /Re-run live/ }), { after: 200 });
   await r.glide(900, 420, 900);
-  await plugin.getByText(/quotes verified/).first().waitFor({ timeout: 120000 });
+  await plugin.getByText(/quotes (verified|found on page)/).first().waitFor({ timeout: 120000 });
 }, { min: 3 });
 
 await beat("08", async () => {
   await sleep(400);
   await r.ring(plugin.getByText(/thing to check|things to check|Nothing flagged|Ready to approve/).first(), { pad: 8 }); await sleep(3200);
-  await r.ring(plugin.getByText(/quotes verified/).first(), { pad: 6 });
-  await r.to(plugin.getByText(/quotes verified/).first(), { ms: 700 });
+  await r.ring(plugin.getByText(/quotes (verified|found on page)/).first(), { pad: 6 });
+  await r.to(plugin.getByText(/quotes (verified|found on page)/).first(), { ms: 700 });
 });
 
 await beat("09", async () => {
@@ -122,7 +122,8 @@ await beat("12", async () => {
   await imgReady('aside[aria-label="Cited page"] img');
   const rules = evidence.locator("dt, dd").or(evidence.getByText(/prophylaxis is recommended|stop metformin/));
   await r.ring(evidence.getByText(/prophylaxis is recommended/).first(), { pad: 6 }); await sleep(1700);
-  await r.ring(evidence.getByText(/stop metformin/).first(), { pad: 6 }); await sleep(1700);
+  await r.ring(evidence.getByText(/should not be withheld/).first(), { pad: 6 }); await sleep(1900);
+  await r.ring(evidence.getByText(/stop metformin/).first(), { pad: 6 }); await sleep(1500);
   await r.ring(plugin.locator('aside[aria-label="Cited page"]'), { pad: -2 });
   await r.to(plugin.locator('aside[aria-label="Cited page"] img').first(), { ms: 800 }).catch(() => {});
   void rules;
@@ -164,7 +165,13 @@ await beat("16", async () => {
   await page.keyboard.press("Escape"); await sleep(500);
   await r.click(tab(/Proposal/));
   const approve = plugin.getByRole("button", { name: /Approve protocol/ });
-  await r.ring(approve, { pad: 5 }); await r.to(approve, { ms: 700 }); await sleep(900);
+  const ack = plugin.locator('input[type="checkbox"]').first();
+  if (await ack.count()) {
+    const label = plugin.locator("label", { has: ack }).first();
+    await r.ring((await label.count()) ? label : ack, { pad: 5 }); await sleep(1600);
+    await r.click(ack, { after: 500 }); await r.unring();
+  }
+  await r.ring(approve, { pad: 5 }); await r.to(approve, { ms: 700 }); await sleep(700);
   await r.unring();
   await r.click(approve, { after: 300 });
   await plugin.getByText(/Protocol approved/).waitFor({ timeout: 45000 }); await sleep(500);
