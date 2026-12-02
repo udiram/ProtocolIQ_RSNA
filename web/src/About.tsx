@@ -567,7 +567,7 @@ function Tour() {
     <section aria-label="Guided tour" className="mt-10 border-2 border-ink">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
         <h2 className="text-lead font-extrabold tracking-[-0.015em]">Try it in four steps</h2>
-        <span className="text-meta text-mute">Four separate examples on synthetic patients · about five minutes · needs the team sign-in</span>
+        <span className="text-meta text-mute">Four separate examples on synthetic patients · about five minutes</span>
       </div>
       <ol className="grid sm:grid-cols-2 lg:grid-cols-4">
         {TOUR.map((t, n) => (
