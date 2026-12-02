@@ -14,7 +14,7 @@ The PDF stays in corpus/ (gitignored); only this script is in the repo.
 from __future__ import annotations
 
 import re
-from functools import lru_cache
+from functools import cache, lru_cache
 
 import pymupdf
 from pydantic import BaseModel
@@ -49,7 +49,7 @@ def _doc() -> pymupdf.Document:
     return pymupdf.open(UW_MANUAL_PDF)
 
 
-@lru_cache(maxsize=None)
+@cache
 def page_text(page: int) -> str:
     """1-based page number, as printed in the manual. Read once (under the PDF lock), then served from memory."""
     with LOCK:

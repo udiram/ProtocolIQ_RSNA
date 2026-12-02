@@ -13,7 +13,8 @@ import datetime as dt
 import re
 
 from protocoliq import config
-from protocoliq.kb.contrast_manual import DOC as MANUAL, load_rule_passages, passage_id
+from protocoliq.kb.contrast_manual import DOC as MANUAL
+from protocoliq.kb.contrast_manual import load_rule_passages, passage_id
 from protocoliq.models import ContrastAgent, ContrastDecision, ContrastDecisionKind, PatientSummary, RuleHit
 
 EGFR_PROPHYLAXIS = 30.0  # manual: prophylaxis recommended below 30 (not on chronic dialysis)
@@ -92,9 +93,20 @@ def contrast_agent_for(exam: str | None) -> ContrastAgent:
     return "none"
 
 
-def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", today: dt.date | None = None) -> ContrastDecision:
-    """Rules for IV iodinated contrast (CT). agent="none" -> the exam uses no IV contrast."""
+def is_emergent(priority: str | None) -> bool:
+    """A STAT order (FHIR ServiceRequest.priority). Urgent and ASAP orders still wait for labs."""
+    return (priority or "").lower() == "stat"
+
+
+def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", today: dt.date | None = None,
+                      priority: str | None = None) -> ContrastDecision:
+    """Rules for IV iodinated contrast (CT). agent="none" -> the exam uses no IV contrast.
+
+    priority is the order's (routine | urgent | asap | stat). On a STAT order the manual's emergency passages
+    apply: a missing or old eGFR is a precaution, not a reason to wait, and poor kidney function alone is not a
+    reason to withhold contrast for a life-threatening diagnosis. Both are cited like every other rule."""
     today = today or config.today()
+    emergent = is_emergent(priority)
     passages, quotes, _missing = load_rule_passages()
     hits: list[RuleHit] = []
     decision: ContrastDecisionKind = "ok"
@@ -147,6 +159,10 @@ def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", tod
         hit("high_risk", "AKI",
             "Pre-existing AKI: prophylaxis is recommended. Consider a non-contrast CT if it answers the question.",
             "prophylaxis_recommended", "stop")
+    elif egfr is None and emergent:
+        hit("precautions", "EGFR_MISSING_STAT",
+            "STAT exam with no eGFR on record: screening may be deferred in the emergency setting unless there are "
+            "risk factors for AKI or CKD.", "emergent_defer_egfr", "caution")
     elif egfr is None:
         hit("needs_data", "EGFR_MISSING", "No eGFR on record: get renal function before IV iodinated contrast.",
             "policy:egfr_missing", "caution")
@@ -161,7 +177,17 @@ def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", tod
     else:
         hit("ok", "EGFR_STABLE", f"eGFR {egfr:.0f}: no prophylaxis needed.", "prophylaxis_not_recommended", "info")
 
-    if egfr is not None and stale_days is not None and stale_days > EGFR_MAX_AGE_DAYS:
+    if emergent and not p.on_dialysis and (p.has_acute_kidney_injury or (egfr is not None and egfr < EGFR_PROPHYLAXIS)):
+        hit("high_risk", "LIFE_THREATENING",
+            "STAT exam: contrast for a life-threatening diagnosis should not be withheld on renal function alone.",
+            "life_threatening", "caution")
+
+    stale = egfr is not None and stale_days is not None and stale_days > EGFR_MAX_AGE_DAYS
+    if stale and emergent:
+        hit("precautions", "EGFR_STALE_STAT",
+            f"STAT exam, latest eGFR {stale_days} days old ({p.egfr.date.isoformat()}): do not wait for a new one "
+            "unless there are risk factors for AKI or CKD.", "emergent_defer_egfr", "caution")
+    elif stale:
         hit("needs_data", "EGFR_STALE",
             f"Latest eGFR is {stale_days} days old ({p.egfr.date.isoformat()}); "
             f"local policy wants one within {EGFR_MAX_AGE_DAYS} days (emergent exams should not wait for it).", "policy:egfr_recency", "caution")
@@ -174,4 +200,4 @@ def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", tod
         else:
             hit("ok", "METFORMIN_CONTINUE", "On metformin: no added risk; no need to stop it.", "metformin_continue", "info")
 
-    return ContrastDecision(agent=agent, decision=decision, hits=hits)
+    return ContrastDecision(agent=agent, decision=decision, hits=hits, emergent=emergent)

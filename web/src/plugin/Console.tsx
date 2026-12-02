@@ -1,9 +1,11 @@
 // "Scanner setup": the chosen UW protocol laid out the way a CT console organises it (task list +
 // settings collections), with a guided checklist. Every value links to its manual page.
-import { BookOpen, Check, FileStack, Loader2, MonitorCog, TriangleAlert } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Loader2, MonitorCog } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { api, type Leaf, type LeafMap, type Passage, type ProtocolRef, type ScanProgram } from "../api";
-import { Button, Label, Sheet, Skeleton, cx, useOpenSource } from "../ui";
+import { api, type ApprovalRecord, type ContrastDecision, type Leaf, type LeafMap, type Passage, type ProtocolRef, type ScanProgram } from "../api";
+import { fmtDate } from "../format";
+import { ExamName } from "../exam";
+import { Button, Empty, Flag, Sheet, Skeleton, cx, useOpenSource } from "../ui";
 
 /** "None", "N/A" and the like are real answers on the console but noise in a sentence. */
 const said = (v: string | undefined) => (v && !/^(none|no|n\/?a|not applicable|-+)\.?$/i.test(v.trim()) ? v : undefined);
@@ -31,33 +33,37 @@ function useShowPage(proto: ProtocolRef | null, register: Register) {
   };
 }
 
-function Field({ label, l, onShow }: { label: string; l: Leaf; onShow: (l: Leaf, title?: string) => void }) {
+/** A console value. It is a link to the manual page it was read from. */
+function Value({ l, title, onShow }: { l: Leaf; title: string; onShow: (l: Leaf, title?: string) => void }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-1.5">
-      <span className="shrink-0 text-[12.5px] text-muted">{label}</span>
-      <button onClick={() => onShow(l, label)} className="group flex min-w-0 cursor-pointer items-baseline gap-2 text-right" title={l.verified ? `From UW manual p.${l.page}` : `Not found on p.${l.page}: check the page`}>
-        <span className="num min-w-0 border-b border-dashed border-line-strong text-[13px] text-fg group-hover:border-accent group-hover:text-accent">{l.value}</span>
-        <span className={cx("num shrink-0 rounded px-1 text-[10.5px]", l.verified ? "bg-accent/10 text-accent" : "bg-warn/15 text-warn")}>
-          {l.verified ? "" : "check "}p.{l.page}
-        </span>
-      </button>
-    </div>
+    <button onClick={() => onShow(l, title)} title={l.verified ? `Read from UW manual p.${l.page}. Open the page.` : `Not found word for word on p.${l.page}. Open the page to check.`}
+      className="group inline-flex max-w-full cursor-pointer items-baseline gap-1.5 text-left">
+      <span className="min-w-0 font-semibold underline decoration-rule-strong decoration-dotted underline-offset-[3px] group-hover:decoration-guest group-hover:decoration-solid">{l.value}</span>
+      {l.verified ? <span className="shrink-0 text-meta font-semibold text-guest">p.{l.page}</span> : <Flag tone="warn">Check p.{l.page}</Flag>}
+    </button>
   );
 }
 
 /** One console collection. Fields the manual states are listed; the ones it leaves out are named in one quiet line. */
-function Collection({ title, map, fields, onShow }: { title: string; map: LeafMap | undefined; fields: [string, string][]; onShow: (l: Leaf, title?: string) => void }) {
+function Collection({ title, map, fields, onShow, note }: { title: string; map: LeafMap | undefined; fields: [string, string][]; onShow: (l: Leaf, title?: string) => void; note?: string }) {
   const stated = fields.filter(([k]) => leaf(map, k));
   const missing = fields.filter(([k]) => !leaf(map, k)).map(([, label]) => label);
   return (
-    <div className="border-b border-line px-4 py-3 last:border-b-0">
-      <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-fg-2">
-        <span className="size-1.5 rounded-full bg-accent/70" aria-hidden />
-        {title}
-      </div>
-      {stated.length > 0 && <div className="divide-y divide-line/50">{stated.map(([k, label]) => <Field key={k} label={label} l={leaf(map, k)!} onShow={onShow} />)}</div>}
+    <div className="px-4 pb-3 pt-4">
+      <h4 className="caps border-b-2 border-ink pb-1 text-meta">{title}</h4>
+      {stated.length > 0 && (
+        <dl>
+          {stated.map(([k, label]) => (
+            <div key={k} className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-baseline gap-x-3 border-b border-rule py-1.5">
+              <dt className="text-ink-2">{label}</dt>
+              <dd className="min-w-0"><Value l={leaf(map, k)!} title={label} onShow={onShow} /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {note && <p className="pt-1.5 text-meta text-ink-2">{note}</p>}
       {missing.length > 0 && (
-        <p className="py-1 text-[12px] text-subtle">
+        <p className="pt-1.5 text-meta text-mute">
           {stated.length ? "Not stated on these pages: " : "The manual leaves this to the site default: "}{missing.join(", ").toLowerCase()}.
         </p>
       )}
@@ -65,27 +71,22 @@ function Collection({ title, map, fields, onShow }: { title: string; map: LeafMa
   );
 }
 
-/** Recons and reformats: one card per row, because a seven-column table does not fit a docked panel. */
+/** Recons and reformats: one block per row, because a seven-column table does not fit a docked panel. */
 function Cards({ rows, cols, onShow }: { rows: LeafMap[]; cols: [string, string][]; onShow: (l: Leaf, title?: string) => void }) {
-  if (!rows.length) return <p className="px-4 py-3 text-[13px] text-subtle">None listed for this protocol.</p>;
+  if (!rows.length) return <p className="px-4 py-4 text-mute">None listed for this protocol.</p>;
   return (
-    <ul className="divide-y divide-line">
+    <ul className="divide-y divide-rule">
       {rows.map((r, i) => {
         const name = typeof r.name === "string" ? r.name : (r.name as Leaf)?.value;
         const cells = cols.map(([k, h]) => [h, leaf(r, k)] as const).filter(([, l]) => l);
         return (
           <li key={i} className="px-4 py-3">
-            <div className="text-[13px] font-medium text-fg">{name}</div>
-            <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-3">
+            <div className="font-bold">{name}</div>
+            <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-2 @lg:grid-cols-3">
               {cells.map(([h, l]) => (
                 <div key={h} className="min-w-0">
-                  <dt className="text-[11px] text-subtle">{h}</dt>
-                  <dd>
-                    <button onClick={() => onShow(l!, `${name} · ${h}`)} title={l!.verified ? `From UW manual p.${l!.page}` : `Not found on p.${l!.page}: check the page`}
-                      className={cx("num max-w-full cursor-pointer border-b border-dashed text-left text-[12.5px] hover:border-accent hover:text-accent", l!.verified ? "border-line-strong text-fg" : "border-warn/60 text-warn")}>
-                      {l!.value}
-                    </button>
-                  </dd>
+                  <dt className="text-meta text-mute">{h}</dt>
+                  <dd><Value l={l!} title={`${name} · ${h}`} onShow={onShow} /></dd>
                 </div>
               ))}
             </dl>
@@ -100,22 +101,18 @@ function Cards({ rows, cols, onShow }: { rows: LeafMap[]; cols: [string, string]
 
 function PagesSheet({ open, onClose, proto, pages }: { open: boolean; onClose: () => void; proto: ProtocolRef; pages: number[] }) {
   return (
-    <Sheet open={open} onClose={onClose} side="right" title={<span className="flex items-center gap-2"><FileStack className="size-4 text-accent" />UW manual pp. {pages[0]}–{pages.at(-1)}</span>}>
-      <p className="mb-4 text-[13px] text-muted">{proto.name} · GE #{proto.ge_numbers}. These are the manual's own pages, unedited.</p>
-      <div className="space-y-4">
+    <Sheet open={open} onClose={onClose} side="right" title={`UW manual pp. ${pages[0]}–${pages.at(-1)}`}>
+      <p className="mb-4 text-ink-2">{proto.name} · GE #{proto.ge_numbers}. These are the manual's own pages, unedited.</p>
+      <div className="space-y-5">
         {pages.map((pg) => (
           <figure key={pg}>
-            <figcaption className="mb-1.5 text-[12px] text-subtle">Page {pg}</figcaption>
-            <img
-              src={`/api/evidence/page.jpg?pid=${encodeURIComponent(`uw:${proto.id}:p${pg}`)}&full=1`}
-              alt={`UW protocol manual page ${pg}`}
-              loading="lazy"
-              className="w-full rounded-lg bg-white ring-1 ring-white/10"
-            />
+            <figcaption className="mb-1.5 text-meta font-semibold text-mute">Page {pg}</figcaption>
+            <img src={`/api/evidence/page.jpg?pid=${encodeURIComponent(`uw:${proto.id}:p${pg}`)}&full=1`} alt={`UW protocol manual page ${pg}`} loading="lazy"
+              className="w-full rounded-[2px] bg-white shadow-lift ring-1 ring-rule" />
           </figure>
         ))}
       </div>
-      <a href={UW_URL} target="_blank" rel="noreferrer" className="mt-5 inline-block text-[13px] text-accent hover:underline">Open the full manual (Box)</a>
+      <a href={UW_URL} target="_blank" rel="noreferrer" className="mt-5 inline-block text-meta font-semibold text-guest underline decoration-guest/30 underline-offset-[3px] hover:decoration-guest">Open the full manual (Box)</a>
     </Sheet>
   );
 }
@@ -124,12 +121,47 @@ function PagesSheet({ open, onClose, proto, pages }: { open: boolean; onClose: (
 
 type Task = { key: string; label: string; sub?: string };
 
-export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef | null; register: (p: Passage) => void }) {
+/** "Series 3, Group 1 - Post Con" -> "S3 · Post Con", the way the step list names it. */
+function groupLabel(raw: string): string {
+  const m = raw.match(/^Series (\d+),?\s*(?:Group \d+)?\s*[-–:]?\s*(.*)$/i);
+  return m ? `S${m[1]} · ${m[2] || "Scan"}` : raw;
+}
+
+/** `noContrast`: the proposal is a non-contrast CT, so the manual's post-contrast series and injector program are left out. */
+/** What the technologist must know before touching the console: whether a radiologist has approved this setup,
+ *  and any contrast finding on the record. A draft is a draft at the scanner too. */
+function SetupStatus({ approval, contrast }: { approval: ApprovalRecord | null; contrast: ContrastDecision | null }) {
+  const flagged = contrast && contrast.agent !== "none" ? contrast.hits.filter((h) => h.severity !== "info") : [];
+  const tone = contrast?.decision === "high_risk" ? "risk" : "warn";
+  const at = approval ? new Date(approval.at) : null;
+  const when = approval && at && !Number.isNaN(at.getTime()) ? `${fmtDate(approval.at.slice(0, 10))}, ${at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : approval?.at;
+  return (
+    <div className="border-b border-rule px-4 py-2 sm:px-5" role="status">
+      <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        {approval
+          ? <><Flag tone="ok"><Check className="size-3" strokeWidth={3} aria-hidden />Approved</Flag><span className="font-semibold">Approved by {approval.approver || "the radiologist"}</span><span className="text-mute">{when}</span></>
+          : <><Flag tone="warn">Draft</Flag><span className="font-semibold">Not yet approved by a radiologist.</span><span className="text-ink-2">Do not scan from this setup until it is.</span></>}
+      </p>
+      {flagged.length > 0 && (
+        <ul className="mt-1.5 space-y-1">
+          {flagged.map((h) => (
+            <li key={h.rule_id} className="flex items-start gap-2.5"><Flag tone={h.severity === "stop" ? tone : "warn"} className="mt-0.5">Contrast</Flag><span className="min-w-0">{h.message}</span></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function ScannerConsole({ protocol, noContrast = false, register, contrast = null, approval = null }: {
+  protocol: ProtocolRef | null; noContrast?: boolean; register: (p: Passage) => void; contrast?: ContrastDecision | null; approval?: ApprovalRecord | null;
+}) {
   const [prog, setProg] = useState<ScanProgram | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [task, setTask] = useState("patient");
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pagesOpen, setPagesOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   const show = useShowPage(protocol, register);
   const [started, setStarted] = useState(Date.now());
   const [, tick] = useState(0);
@@ -142,9 +174,9 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
     setTask("patient");
     setDone(new Set());
     setStarted(Date.now());
-    api.program(protocol.id).then((p) => live && setProg(p)).catch((e) => live && setErr(e.message));
+    api.program(protocol.id, noContrast).then((p) => live && setProg(p)).catch((e) => live && setErr(e.message));
     return () => { live = false; };
-  }, [protocol?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [protocol?.id, noContrast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (prog || err || !protocol) return;
@@ -160,11 +192,10 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
       { key: "patient", label: "Patient & prep" },
       { key: "scout", label: "Scout" },
       ...groups.map(({ g }, i) => {
-        const raw = String((typeof g.name === "string" ? g.name : "") || `Group ${i + 1}`);
-        const m = raw.match(/^Series (\d+),?\s*(?:Group \d+)?\s*[-–:]?\s*(.*)$/i);
-        return { key: `g${i}`, label: m ? `S${m[1]} · ${m[2] || "Scan"}` : raw };
+        return { key: `g${i}`, label: groupLabel(String((typeof g.name === "string" ? g.name : "") || `Group ${i + 1}`)) };
       }),
-      { key: "contrast", label: "Contrast & injector" },
+      // a non-contrast exam has no injector step at all
+      ...(prog.omitted ? [] : [{ key: "contrast", label: "Contrast & injector" }]),
       { key: "recons", label: `Recons (${prog.recons.length})` },
       { key: "reformats", label: `Reformats (${prog.reformats.length})` },
     ];
@@ -172,92 +203,81 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
 
   const steps = useMemo(() => {
     if (!prog || !protocol) return {} as Record<string, string>;
+    // each step says what to do; the values themselves are in the table under it, each with its page
     const v = (m: LeafMap, k: string) => said(leaf(m, k)?.value);
-    const join = (...xs: (string | false | undefined)[]) => xs.filter(Boolean).join(" · ");
     const out: Record<string, string> = {};
-    const pos = join(v(prog.patient, "position"), v(prog.patient, "orientation"), v(prog.patient, "arms"), v(prog.patient, "landmark") && `landmark ${v(prog.patient, "landmark")}`);
-    const prep = join(v(prog.prep, "oral_contrast"), v(prog.prep, "pre_scan_instructions"));
-    out.patient = [`Select “${protocol.name}” (GE #${protocol.ge_numbers.split("/")[0]}) in the UW protocol tree.`, pos ? `Position: ${pos}.` : "Position the patient as usual for this region.", prep ? `Prep: ${prep}.` : "No oral contrast or special prep."].join(" ");
-    out.scout = `Acquire the scout: ${join(v(prog.scout, "views"), v(prog.scout, "kv") && `${v(prog.scout, "kv")} kV`, v(prog.scout, "ma") && `${v(prog.scout, "ma")} mA`, v(prog.scout, "range")) || "as set in the protocol"}.`;
-    groups.forEach(({ g }, i) => {
-      out[`g${i}`] = `Prescribe ${join(v(g, "start_location") && `from ${v(g, "start_location")}`, v(g, "end_location") && `to ${v(g, "end_location")}`) || "the range"}; check timing${v(g, "timing") ? ` (${v(g, "timing")})` : ""}, kV/mA and coverage speed.`;
-    });
-    out.contrast = v(prog.contrast, "agent") || v(prog.contrast, "injector_program")
-      ? `Load the injector: ${join(v(prog.contrast, "injector_program"), v(prog.contrast, "agent"), v(prog.contrast, "concentration"), v(prog.contrast, "volume"), v(prog.contrast, "rate"))}.`
-      : "No IV contrast in this protocol.";
-    out.recons = prog.recons.length ? `Check the ${prog.recons.length} recons against this table (DFOV, kernel, ASiR-V, thickness, interval).` : "No recons listed.";
-    out.reformats = `${prog.reformats.length ? `Confirm the reformats (${prog.reformats.map((r) => (typeof r.name === "string" ? r.name : "")).filter(Boolean).join(", ")}), then` : "Then"} press Confirm Settings.`;
+    out.patient = `Select “${protocol.name}” (GE #${protocol.ge_numbers.split("/")[0]}) in the UW protocol tree, then position and prep the patient.`;
+    out.scout = "Acquire the scout with these settings.";
+    groups.forEach((_, i) => { out[`g${i}`] = "Prescribe the range, then check timing, kV and mA, and coverage speed."; });
+    out.contrast = v(prog.contrast, "agent") || v(prog.contrast, "injector_program") ? "Load the injector with this program." : "No IV contrast in this protocol.";
+    out.recons = prog.recons.length ? `Check the ${prog.recons.length} recons against this table.` : "No recons listed.";
+    out.reformats = `${prog.reformats.length ? "Confirm the reformats, then" : "Then"} press Confirm Settings.`;
     return out;
   }, [prog, protocol, groups]);
 
   if (!protocol) {
-    return <div className="grid place-items-center px-6 py-16 text-center text-[13.5px] text-muted">The scanner setup appears once a UW protocol is chosen.</div>;
+    return <Empty title="No protocol chosen yet" icon={<MonitorCog className="size-6" />}>The scanner setup appears here once ProtocolIQ has picked a UW protocol for this order.</Empty>;
   }
-  if (err) return <div className="p-5 text-[13.5px] text-risk">{err}</div>;
+  if (err) return <div className="p-5 font-medium text-ink" role="alert"><Flag tone="risk" className="mr-2 align-[1px]">Error</Flag>{err}</div>;
   if (!prog) {
     const s = Math.round((Date.now() - started) / 1000);
     return (
       <div className="space-y-3 p-5">
-        <p className="flex items-center gap-2 text-[13px] text-fg-2">
-          <Loader2 className="size-4 animate-spin text-accent" aria-hidden />
-          Reading UW manual pp. {protocol.first_page}–{protocol.last_page} into a scanner program… <span className="num text-subtle">{s}s</span>
+        <p className="flex items-center gap-2 font-semibold" role="status">
+          <Loader2 className="size-4 animate-spin text-guest" aria-hidden />
+          Reading UW manual pp. {protocol.first_page}–{protocol.last_page} into a scanner program · {s} s
         </p>
-        <p className="text-[12px] text-subtle">The first time a protocol is opened this takes about 30 seconds; after that it's instant.</p>
+        <p className="text-meta text-mute">The first time a protocol is opened this takes about 30 seconds; after that it is instant.</p>
         <div className="grid grid-cols-[150px_1fr] gap-3"><div className="space-y-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-8" />)}</div><Skeleton className="h-64" /></div>
       </div>
     );
   }
 
   const g = task.startsWith("g") ? groups[Number(task.slice(1))]?.g : undefined;
+  const untimed = !!g && typeof g.name === "string" && !!prog.omitted?.untimed.includes(g.name);
+  const left = prog.omitted ? [...prog.omitted.groups.map(groupLabel), ...(prog.omitted.injector ? ["the injector program"] : [])] : [];
   const doneCount = tasks.filter((t) => done.has(t.key)).length;
   const taskIndex = Math.max(0, tasks.findIndex((t) => t.key === task));
 
   return (
-    <div>
-      {/* header */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:px-5">
-        <MonitorCog className="size-4 text-accent" aria-hidden />
+    <div className="@container">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13.5px] font-medium">{protocol.name}</div>
-          <div className="text-[11.5px] text-subtle">Console layout for a 160 mm Revolution Apex-class scanner · UW manual pp. {protocol.first_page}–{protocol.last_page}</div>
+          <div className="font-bold"><ExamName text={protocol.name} /></div>
+          <div className="text-meta text-mute">Laid out like the console of a 160 mm Revolution Apex-class scanner · UW manual pp. {protocol.first_page}–{protocol.last_page}</div>
         </div>
-        <Button size="sm" variant="outline" onClick={() => setPagesOpen(true)} icon={<BookOpen className="size-3.5" />}>Protocol pages</Button>
+        <Button size="sm" onClick={() => setPagesOpen(true)} icon={<BookOpen className="size-3.5" />}>Protocol pages</Button>
       </div>
 
-      {/* setup progress */}
-      <div className="border-b border-line px-4 py-2.5 sm:px-5">
-        <div className="flex items-center justify-between text-[11.5px]">
-          <span className="font-medium uppercase tracking-[0.08em] text-subtle">Guided setup</span>
-          <span className="num text-subtle">{doneCount}/{tasks.length} steps</span>
-        </div>
-        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/5"><div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${(doneCount / Math.max(1, tasks.length)) * 100}%` }} /></div>
+      <SetupStatus approval={approval} contrast={contrast} />
+
+      {left.length > 0 && (
+        <p className="border-b border-rule px-4 py-2 text-ink-2 sm:px-5" role="note">
+          <b className="font-semibold text-ink">No IV contrast for this CT.</b> This protocol also covers the with-contrast exam: {left.join(" and ")} {left.length > 1 ? "are" : "is"} left out.
+        </p>
+      )}
+
+      <div className="flex items-center gap-3 border-b border-rule px-4 py-2 sm:px-5">
+        <span className="whitespace-nowrap text-meta font-semibold">Guided setup · {doneCount} of {tasks.length} steps done</span>
+        <span className="flex flex-1 gap-0.5" aria-hidden>{tasks.map((t) => <span key={t.key} className={cx("h-1.5 flex-1 transition-colors duration-300", done.has(t.key) ? "bg-ink" : "bg-rule")} />)}</span>
       </div>
 
-      {/* console: steps + settings */}
-      <div className="grid grid-cols-1 sm:grid-cols-[188px_1fr]">
-        <nav aria-label="Setup steps" className="scroll-thin flex gap-1 overflow-x-auto border-b border-line p-2 sm:block sm:space-y-0.5 sm:overflow-visible sm:border-b-0 sm:border-r">
+      <div className="grid grid-cols-1 @2xl:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Setup steps" className="scroll-thin flex gap-1 overflow-x-auto border-b border-rule bg-panel p-2 @2xl:block @2xl:space-y-0.5 @2xl:overflow-visible @2xl:border-b-0 @2xl:border-r">
           {tasks.map((t, i) => (
-            <button
-              key={t.key}
-              onClick={() => setTask(t.key)}
-              aria-current={task === t.key ? "step" : undefined}
-              className={cx("flex shrink-0 cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors sm:w-full",
-                task === t.key ? "bg-accent/12 text-fg ring-1 ring-accent/30" : "text-muted hover:bg-white/[0.04] hover:text-fg")}
-            >
-              {done.has(t.key) ? <Check className="mt-0.5 size-3.5 shrink-0 text-accent" strokeWidth={3} /> : <span className="num mt-px w-3.5 shrink-0 text-center text-[11px] text-subtle">{i + 1}</span>}
-              <span className={cx("whitespace-nowrap leading-snug sm:whitespace-normal", done.has(t.key) && "text-subtle")}>{t.label}</span>
+            <button key={t.key} onClick={() => setTask(t.key)} aria-current={task === t.key ? "step" : undefined}
+              className={cx("flex shrink-0 cursor-pointer items-start gap-2 rounded-ctl px-2.5 py-1.5 text-left transition-colors @2xl:w-full",
+                task === t.key ? "bg-ink font-semibold text-white" : "text-ink-2 hover:bg-hover hover:text-ink")}>
+              {done.has(t.key) ? <Check className={cx("mt-0.5 size-4 shrink-0", task === t.key ? "text-white" : "text-ok")} strokeWidth={3} aria-label="done" /> : <span className={cx("w-4 shrink-0 text-center", task === t.key ? "text-white/80" : "text-mute")}>{i + 1}</span>}
+              <span className="whitespace-nowrap leading-snug @2xl:whitespace-normal">{t.label}</span>
             </button>
           ))}
         </nav>
 
         <div className="min-w-0">
-          <div className="border-b border-line bg-accent/[0.04] px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-accent">Step {taskIndex + 1} · {tasks[taskIndex]?.label}</div>
-            <p className="mt-1 text-[13px] leading-relaxed text-fg-2">{steps[task]}</p>
-          </div>
-          <div className="flex items-center justify-between border-b border-line px-4 py-2">
-            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-subtle">Console settings</span>
-            <span className="text-[11px] text-subtle">Dashed = console field · click to see the page</span>
+          <div className="border-b border-rule bg-guest-soft px-4 py-3">
+            <h3 className="font-bold">Step {taskIndex + 1}: {tasks[taskIndex]?.label}</h3>
+            <p className="mt-0.5 max-w-[75ch] text-ink-2">{steps[task]}</p>
           </div>
           {task === "patient" && (<>
             <Collection title="Patient position" map={prog.patient} onShow={show} fields={[["position", "Position"], ["orientation", "Orientation"], ["landmark", "Landmark"], ["arms", "Arms"]]} />
@@ -268,12 +288,16 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
           )}
           {g && (<>
             <Collection title="Anatomy selection" map={g} onShow={show} fields={[["start_location", "Start"], ["end_location", "End"], ["sfov", "SFOV"]]} />
-            <Collection title="Timing" map={g} onShow={show} fields={[["timing", "Delay / trigger"], ["breath_hold", "Breath hold"]]} />
+            <Collection title="Timing" map={g} onShow={show} fields={untimed ? [["breath_hold", "Breath hold"]] : [["timing", "Delay / trigger"], ["breath_hold", "Breath hold"]]}
+              note={untimed ? "No injection delay: this scan is done without IV contrast." : undefined} />
             <Collection title="kV and mA control" map={g} onShow={show} fields={[["kv", "kV"], ["ma_control", "mA control"], ["noise_index", "Noise index"]]} />
-            <Collection title="Scan type & coverage speed" map={g} onShow={show} fields={[["scan_type", "Scan type"], ["detector_coverage", "Detector coverage"], ["pitch", "Pitch"], ["rotation_time", "Rotation time"]]} />
+            <Collection title="Scan type and coverage speed" map={g} onShow={show} fields={[["scan_type", "Scan type"], ["detector_coverage", "Detector coverage"], ["pitch", "Pitch"], ["rotation_time", "Rotation time"]]} />
           </>)}
           {task === "contrast" && (
-            <Collection title="Contrast" map={prog.contrast} onShow={show} fields={[["agent", "Agent"], ["concentration", "Concentration"], ["volume", "Volume"], ["rate", "Rate"], ["injector_program", "Injector program"], ["saline_flush", "Saline flush"]]} />
+            <Collection title="Contrast" map={prog.contrast} onShow={show} fields={[["agent", "Agent"],
+              // "Iopamidol 370 mg/ml" already states the concentration: do not list it as missing
+              ...((/\d\s*mg/i.test(leaf(prog.contrast, "agent")?.value ?? "") && !leaf(prog.contrast, "concentration") ? [] : [["concentration", "Concentration"]]) as [string, string][]),
+              ["volume", "Volume"], ["rate", "Rate"], ["injector_program", "Injector program"], ["saline_flush", "Saline flush"]]} />
           )}
           {task === "recons" && (
             <Cards rows={prog.recons} onShow={show}
@@ -283,21 +307,25 @@ export function ScannerConsole({ protocol, register }: { protocol: ProtocolRef |
             <Cards rows={prog.reformats} onShow={show}
               cols={[["source", "Source"], ["method", "Method"], ["rendering", "Rendering"], ["ww_wl", "WW/WL"], ["slice_thickness", "Thickness"], ["interval", "Interval"], ["orientation", "Plane"]]} />
           )}
-          <div className="flex justify-end border-t border-line px-4 py-3">
-            <Button size="sm" variant={taskIndex === tasks.length - 1 ? "primary" : "outline"} onClick={() => {
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-4 py-3">
+            <span className="text-meta text-mute">Every value is a link to the manual page it was read from.</span>
+            <Button size="sm" variant="primary" onClick={() => {
               setDone((d) => new Set(d).add(task));
               if (taskIndex < tasks.length - 1) setTask(tasks[taskIndex + 1].key);
-            }} icon={<Check className="size-3.5" />}>
-              {taskIndex === tasks.length - 1 ? "Done: Confirm Settings" : "Done, next step"}
+            }} icon={<Check className="size-3.5" strokeWidth={3} />}>
+              {taskIndex === tasks.length - 1 ? "Done: confirm settings" : "Done, next step"}
             </Button>
           </div>
         </div>
       </div>
 
       {prog.notes.length > 0 && (
-        <div className="border-t border-line px-4 py-3 sm:px-5">
-          <Label className="flex items-center gap-1.5"><TriangleAlert className="size-3 text-warn" /> Reading notes</Label>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12px] text-muted">{prog.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        <div className="border-t border-rule">
+          <button type="button" onClick={() => setNotesOpen((x) => !x)} aria-expanded={notesOpen}
+            className="flex w-full cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left font-semibold text-ink-2 transition-colors hover:bg-panel hover:text-ink sm:px-5">
+            {prog.notes.length} {prog.notes.length === 1 ? "note" : "notes"} from reading these pages<ChevronDown className={cx("size-4 transition-transform duration-200", notesOpen && "rotate-180")} aria-hidden />
+          </button>
+          {notesOpen && <ul className="fade list-disc space-y-1 px-4 pb-3 pl-8 text-ink-2 sm:px-5 sm:pl-9">{prog.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
         </div>
       )}
 

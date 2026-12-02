@@ -1,0 +1,136 @@
+{
+  "note": "Narration for the ProtocolIQ demo video. Each beat is one line read aloud and one stretch of the recording. record.mjs holds each beat on screen for as long as its line takes (timings.json); build.mjs lays the voice, captions and picture on one timeline.",
+  "beats": [
+    {
+      "id": "01",
+      "scene": "Title card",
+      "text": "This is ProtocolIQ: CT protocoling that runs inside the EHR, from the order to the scanner."
+    },
+    {
+      "id": "02",
+      "scene": "Card: three questions",
+      "text": "Before any CT is scanned, someone has to settle three things. Is this the right exam? Is IV contrast safe for this patient? And which scanner protocol should run?"
+    },
+    {
+      "id": "03",
+      "scene": "Card: three sources",
+      "text": "Today a radiologist works that out by hand, order after order, from the ACR guidelines, the contrast manual, and a protocol book over a thousand pages long. ProtocolIQ drafts all three answers from those same sources, and shows you the page behind every one."
+    },
+    {
+      "id": "04",
+      "scene": "Worklist",
+      "text": "This is Cedar, a demo EHR, with forty CT orders for synthetic patients pulled from the SIIM FHIR server. ProtocolIQ lives inside it as a plugin."
+    },
+    {
+      "id": "05",
+      "scene": "Worklist: high-risk filter",
+      "text": "The worklist is sorted by urgency, and contrast safety is already checked against every patient's record. Filter to high risk, and three patients are flagged before anyone has opened their order."
+    },
+    {
+      "id": "06",
+      "scene": "Open Evander Lindqvist",
+      "text": "Let's open one. Evander Lindqvist is eighty-two, admitted with a lower GI bleed. His eGFR is twenty-eight, and he takes metformin."
+    },
+    {
+      "id": "07",
+      "scene": "Live run",
+      "text": "I'll run the proposal live. The answers arrive one at a time, in the order a radiologist thinks: the exam, then contrast, then the protocol.",
+      "maxSpeed": 2.5
+    },
+    {
+      "id": "08",
+      "scene": "Bottom line",
+      "text": "Seconds later, it's done. The panel leads with the one thing that needs a decision: contrast is high risk. And every quote it relied on was found on its cited page before anything was shown."
+    },
+    {
+      "id": "09",
+      "scene": "Reasoning",
+      "text": "The model's reasoning is one click away if you want it. Otherwise it stays out of the way."
+    },
+    {
+      "id": "10",
+      "scene": "Right exam",
+      "text": "Right exam? ACR rates this CT angiogram eight out of nine for this scenario, so the order stands as written."
+    },
+    {
+      "id": "11",
+      "scene": "Contrast safe",
+      "text": "Contrast safe? This answer doesn't come from a language model at all. It comes from fixed rules taken from the ACR Manual on Contrast Media."
+    },
+    {
+      "id": "12",
+      "scene": "Contrast rules and page",
+      "text": "Three rules fired. Prophylaxis is recommended below an eGFR of thirty. Metformin should be held for forty-eight hours. And because this is a STAT exam for a possibly life-threatening bleed, contrast shouldn't be withheld on kidney function alone. Each rule sits beside its page in the manual, with the sentence highlighted."
+    },
+    {
+      "id": "13",
+      "scene": "Which protocol",
+      "text": "Which protocol? The UW active-bleeder CT angiogram, in the version for patients under two hundred fifty pounds, since he weighs one sixty-seven."
+    },
+    {
+      "id": "14",
+      "scene": "Protocol evidence",
+      "text": "Every setting, from the contrast dose to bolus tracking, links to the manual page it came from. Click one, and the real page opens, with the quoted words highlighted."
+    },
+    {
+      "id": "15",
+      "scene": "Scanner setup",
+      "text": "For the technologist, the same protocol becomes a guided setup, in the order the scanner console asks for it: patient prep, scout, each series, then contrast, injector and reconstructions. It's marked as a draft until a radiologist approves it, and every value still opens its page."
+    },
+    {
+      "id": "16",
+      "scene": "Approve",
+      "text": "The radiologist always makes the call. Because contrast is high risk here, they first confirm they've reviewed that risk. Approving writes the protocol back to the order in FHIR, as a ServiceRequest with a Provenance record, and prints a protocol label."
+    },
+    {
+      "id": "17",
+      "scene": "Order entry: patient",
+      "text": "ProtocolIQ also reaches the ordering clinician earlier, at order entry, through the CDS Hooks standard. Zackary Schultz has acute kidney injury."
+    },
+    {
+      "id": "18",
+      "scene": "Order entry: CDS card",
+      "text": "The clinician orders a non-contrast CT for a suspected pancreatic mass. Before they sign, a card appears: that exam isn't rated for this scenario, the better-rated one needs contrast, and contrast is high risk for this patient. No model is called here, so the card comes back in a fraction of a second."
+    },
+    {
+      "id": "19",
+      "scene": "Patient chart",
+      "text": "The patient chart is read live from FHIR R5: problems, medications, allergies, and the kidney function trend."
+    },
+    {
+      "id": "20",
+      "scene": "DICOM viewer",
+      "text": "Prior imaging comes over DICOMweb and opens in a full DICOM viewer in the browser, with true Hounsfield units, window presets, and scrolling through the stack."
+    },
+    {
+      "id": "21",
+      "scene": "Ask ProtocolIQ",
+      "text": "You can ask about the patient in plain language. Answers come only from the FHIR record and the three sources, cited sentence by sentence, and each number opens the exact passage."
+    },
+    {
+      "id": "22",
+      "scene": "Protocol library",
+      "text": "The protocol library holds all one hundred sixty-seven UW protocols, with a librarian that answers only from the source documents."
+    },
+    {
+      "id": "23",
+      "scene": "How it works (Overview diagram)",
+      "text": "Under the hood, every proposal follows the same path. ProtocolIQ reads the chart and searches for candidate ACR scenarios and protocols. One language-model call picks the scenario and then the protocol, choosing only among the pages it was given. Contrast is fixed rules in between. Then every quote is checked on its page. Anything not found is flagged, never hidden."
+    },
+    {
+      "id": "24",
+      "scene": "Card: results",
+      "text": "Does it pick the right protocol? On our twenty-case development answer key, run live, it chose the expected UW protocol, down to the size version, twenty out of twenty times. Every choice had a verified citation, with a median of about twelve seconds per order."
+    },
+    {
+      "id": "25",
+      "scene": "Card: standards",
+      "text": "And it's built on standards, CDS Hooks, FHIR and DICOMweb, so it plugs into an EHR instead of replacing it."
+    },
+    {
+      "id": "26",
+      "scene": "End card",
+      "text": "ProtocolIQ. Decision support a radiologist can check in one click."
+    }
+  ]
+}

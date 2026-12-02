@@ -1,0 +1,676 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T12:30:00Z",
+  "title": "Design System: ProtocolIQ in Cedar EHR",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Bench",
+        "canonical": "#e3e9ed",
+        "oklch": "oklch(93.1% 0.008 237)",
+        "tonalRamp": [
+          "oklch(15% 0.004 237)",
+          "oklch(26% 0.005 237)",
+          "oklch(38% 0.007 237)",
+          "oklch(50% 0.008 237)",
+          "oklch(62% 0.008 237)",
+          "oklch(74% 0.006 237)",
+          "oklch(85% 0.005 237)",
+          "oklch(95% 0.004 237)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#f3f6f7",
+        "oklch": "oklch(97.1% 0.003 220)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(62% 0 0)",
+          "oklch(74% 0 0)",
+          "oklch(85% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Label Stock",
+        "canonical": "#ffffff",
+        "oklch": "oklch(100.0% 0.000 90)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(62% 0 0)",
+          "oklch(74% 0 0)",
+          "oklch(85% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "sunk": {
+        "role": "neutral",
+        "displayName": "Sunk",
+        "canonical": "#eaeff2",
+        "oklch": "oklch(94.9% 0.007 234)",
+        "tonalRamp": [
+          "oklch(15% 0.003 234)",
+          "oklch(26% 0.004 234)",
+          "oklch(38% 0.005 234)",
+          "oklch(50% 0.006 234)",
+          "oklch(62% 0.006 234)",
+          "oklch(74% 0.005 234)",
+          "oklch(85% 0.004 234)",
+          "oklch(95% 0.003 234)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "#e9eef1",
+        "oklch": "oklch(94.6% 0.007 234)",
+        "tonalRamp": [
+          "oklch(15% 0.003 234)",
+          "oklch(26% 0.004 234)",
+          "oklch(38% 0.005 234)",
+          "oklch(50% 0.006 234)",
+          "oklch(62% 0.006 234)",
+          "oklch(74% 0.005 234)",
+          "oklch(85% 0.004 234)",
+          "oklch(95% 0.003 234)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#0b141b",
+        "oklch": "oklch(18.6% 0.020 242)",
+        "tonalRamp": [
+          "oklch(15% 0.010 242)",
+          "oklch(26% 0.013 242)",
+          "oklch(38% 0.016 242)",
+          "oklch(50% 0.018 242)",
+          "oklch(62% 0.018 242)",
+          "oklch(74% 0.015 242)",
+          "oklch(85% 0.012 242)",
+          "oklch(95% 0.010 242)"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#2f3c47",
+        "oklch": "oklch(34.9% 0.026 244)",
+        "tonalRamp": [
+          "oklch(15% 0.013 244)",
+          "oklch(26% 0.016 244)",
+          "oklch(38% 0.020 244)",
+          "oklch(50% 0.024 244)",
+          "oklch(62% 0.024 244)",
+          "oklch(74% 0.020 244)",
+          "oklch(85% 0.016 244)",
+          "oklch(95% 0.013 244)"
+        ]
+      },
+      "mute": {
+        "role": "neutral",
+        "displayName": "Mute",
+        "canonical": "#56636e",
+        "oklch": "oklch(49.3% 0.024 244)",
+        "tonalRamp": [
+          "oklch(15% 0.012 244)",
+          "oklch(26% 0.015 244)",
+          "oklch(38% 0.019 244)",
+          "oklch(50% 0.022 244)",
+          "oklch(62% 0.022 244)",
+          "oklch(74% 0.018 244)",
+          "oklch(85% 0.015 244)",
+          "oklch(95% 0.012 244)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#d3dbe0",
+        "oklch": "oklch(88.7% 0.011 235)",
+        "tonalRamp": [
+          "oklch(15% 0.006 235)",
+          "oklch(26% 0.007 235)",
+          "oklch(38% 0.009 235)",
+          "oklch(50% 0.010 235)",
+          "oklch(62% 0.010 235)",
+          "oklch(74% 0.008 235)",
+          "oklch(85% 0.007 235)",
+          "oklch(95% 0.006 235)"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "#a9b5be",
+        "oklch": "oklch(76.7% 0.019 240)",
+        "tonalRamp": [
+          "oklch(15% 0.009 240)",
+          "oklch(26% 0.012 240)",
+          "oklch(38% 0.015 240)",
+          "oklch(50% 0.017 240)",
+          "oklch(62% 0.017 240)",
+          "oklch(74% 0.014 240)",
+          "oklch(85% 0.012 240)",
+          "oklch(95% 0.009 240)"
+        ]
+      },
+      "shell": {
+        "role": "secondary",
+        "displayName": "Cedar Evergreen",
+        "canonical": "#0f3d36",
+        "oklch": "oklch(32.7% 0.051 181)",
+        "tonalRamp": [
+          "oklch(15% 0.025 181)",
+          "oklch(26% 0.032 181)",
+          "oklch(38% 0.040 181)",
+          "oklch(50% 0.047 181)",
+          "oklch(62% 0.046 181)",
+          "oklch(74% 0.039 181)",
+          "oklch(85% 0.032 181)",
+          "oklch(95% 0.025 181)"
+        ]
+      },
+      "shell-2": {
+        "role": "secondary",
+        "displayName": "Cedar Evergreen, raised",
+        "canonical": "#17514a",
+        "oklch": "oklch(39.6% 0.060 184)",
+        "tonalRamp": [
+          "oklch(15% 0.030 184)",
+          "oklch(26% 0.038 184)",
+          "oklch(38% 0.047 184)",
+          "oklch(50% 0.056 184)",
+          "oklch(62% 0.055 184)",
+          "oklch(74% 0.046 184)",
+          "oklch(85% 0.038 184)",
+          "oklch(95% 0.030 184)"
+        ]
+      },
+      "shell-ink": {
+        "role": "secondary",
+        "displayName": "Shell Ink",
+        "canonical": "#f1f7f4",
+        "oklch": "oklch(97.1% 0.007 165)",
+        "tonalRamp": [
+          "oklch(15% 0.004 165)",
+          "oklch(26% 0.005 165)",
+          "oklch(38% 0.006 165)",
+          "oklch(50% 0.007 165)",
+          "oklch(62% 0.007 165)",
+          "oklch(74% 0.006 165)",
+          "oklch(85% 0.005 165)",
+          "oklch(95% 0.004 165)"
+        ]
+      },
+      "shell-mute": {
+        "role": "secondary",
+        "displayName": "Shell Mute",
+        "canonical": "#a7c6bd",
+        "oklch": "oklch(80.1% 0.036 176)",
+        "tonalRamp": [
+          "oklch(15% 0.018 176)",
+          "oklch(26% 0.023 176)",
+          "oklch(38% 0.028 176)",
+          "oklch(50% 0.033 176)",
+          "oklch(62% 0.033 176)",
+          "oklch(74% 0.027 176)",
+          "oklch(85% 0.022 176)",
+          "oklch(95% 0.018 176)"
+        ]
+      },
+      "guest": {
+        "role": "primary",
+        "displayName": "Guest Ultramarine",
+        "canonical": "#1b2fcb",
+        "oklch": "oklch(42.5% 0.234 267)",
+        "tonalRamp": [
+          "oklch(15% 0.117 267)",
+          "oklch(26% 0.149 267)",
+          "oklch(38% 0.184 267)",
+          "oklch(50% 0.219 267)",
+          "oklch(62% 0.213 267)",
+          "oklch(74% 0.178 267)",
+          "oklch(85% 0.146 267)",
+          "oklch(95% 0.117 267)"
+        ]
+      },
+      "guest-strong": {
+        "role": "primary",
+        "displayName": "Guest Ultramarine, pressed",
+        "canonical": "#1423a3",
+        "oklch": "oklch(36.0% 0.199 267)",
+        "tonalRamp": [
+          "oklch(15% 0.100 267)",
+          "oklch(26% 0.127 267)",
+          "oklch(38% 0.157 267)",
+          "oklch(50% 0.187 267)",
+          "oklch(62% 0.182 267)",
+          "oklch(74% 0.152 267)",
+          "oklch(85% 0.125 267)",
+          "oklch(95% 0.100 267)"
+        ]
+      },
+      "guest-soft": {
+        "role": "primary",
+        "displayName": "Guest Wash",
+        "canonical": "#eceefd",
+        "oklch": "oklch(95.2% 0.020 280)",
+        "tonalRamp": [
+          "oklch(15% 0.010 280)",
+          "oklch(26% 0.013 280)",
+          "oklch(38% 0.016 280)",
+          "oklch(50% 0.019 280)",
+          "oklch(62% 0.018 280)",
+          "oklch(74% 0.015 280)",
+          "oklch(85% 0.013 280)",
+          "oklch(95% 0.010 280)"
+        ]
+      },
+      "guest-ink": {
+        "role": "primary",
+        "displayName": "Guest Ink",
+        "canonical": "#ffffff",
+        "oklch": "oklch(100.0% 0.000 90)",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(50% 0 0)",
+          "oklch(62% 0 0)",
+          "oklch(74% 0 0)",
+          "oklch(85% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Cleared Green",
+        "canonical": "#136c3c",
+        "oklch": "oklch(46.9% 0.111 154)",
+        "tonalRamp": [
+          "oklch(15% 0.056 154)",
+          "oklch(26% 0.071 154)",
+          "oklch(38% 0.088 154)",
+          "oklch(50% 0.104 154)",
+          "oklch(62% 0.101 154)",
+          "oklch(74% 0.085 154)",
+          "oklch(85% 0.069 154)",
+          "oklch(95% 0.056 154)"
+        ]
+      },
+      "warn": {
+        "role": "tertiary",
+        "displayName": "Sticker Yellow",
+        "canonical": "#f2b400",
+        "oklch": "oklch(80.6% 0.165 83)",
+        "tonalRamp": [
+          "oklch(15% 0.083 83)",
+          "oklch(26% 0.105 83)",
+          "oklch(38% 0.130 83)",
+          "oklch(50% 0.155 83)",
+          "oklch(62% 0.151 83)",
+          "oklch(74% 0.126 83)",
+          "oklch(85% 0.103 83)",
+          "oklch(95% 0.083 83)"
+        ]
+      },
+      "warn-ink": {
+        "role": "tertiary",
+        "displayName": "Yellow Ink",
+        "canonical": "#6f4b00",
+        "oklch": "oklch(44.2% 0.092 77)",
+        "tonalRamp": [
+          "oklch(15% 0.046 77)",
+          "oklch(26% 0.059 77)",
+          "oklch(38% 0.073 77)",
+          "oklch(50% 0.087 77)",
+          "oklch(62% 0.084 77)",
+          "oklch(74% 0.070 77)",
+          "oklch(85% 0.058 77)",
+          "oklch(95% 0.046 77)"
+        ]
+      },
+      "risk": {
+        "role": "tertiary",
+        "displayName": "Sticker Red",
+        "canonical": "#c41a28",
+        "oklch": "oklch(52.6% 0.200 25)",
+        "tonalRamp": [
+          "oklch(15% 0.100 25)",
+          "oklch(26% 0.128 25)",
+          "oklch(38% 0.158 25)",
+          "oklch(50% 0.188 25)",
+          "oklch(62% 0.183 25)",
+          "oklch(74% 0.153 25)",
+          "oklch(85% 0.125 25)",
+          "oklch(95% 0.100 25)"
+        ]
+      },
+      "hl": {
+        "role": "tertiary",
+        "displayName": "Highlighter",
+        "canonical": "#ffe45c",
+        "oklch": "oklch(91.7% 0.155 98)",
+        "tonalRamp": [
+          "oklch(15% 0.077 98)",
+          "oklch(26% 0.099 98)",
+          "oklch(38% 0.122 98)",
+          "oklch(50% 0.145 98)",
+          "oklch(62% 0.141 98)",
+          "oklch(74% 0.118 98)",
+          "oklch(85% 0.097 98)",
+          "oklch(95% 0.077 98)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "A page's own heading and the patient's name on a chart. 22px, weight 800."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "The answer line, the patient's name in the order strip and on a printed label, the open exam name. 17px, weight 700 to 800."
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "Default text: body, table cells, buttons, tabs, inputs. 14px with tabular figures."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Field labels, source names, counts, page references, table heads. 12px."
+      },
+      "caps": {
+        "displayName": "Caps",
+        "purpose": "Label heads and stickers: Archivo narrowed to 76% width, capitals, weight 750. The .caps class."
+      },
+      "tall": {
+        "displayName": "Tall-man",
+        "purpose": "WITH, WITHOUT and ANGIO inside exam names. Weight 800 capitals at the surrounding size. The .tall class."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Identifiers, codes, URLs and keyboard keys only. The .code class."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 1px 2px rgb(11 20 27 / 0.08), 0 10px 28px -14px rgb(11 20 27 / 0.35)",
+        "purpose": "The ProtocolIQ panel, the sign-in form, the rendered PDF page."
+      },
+      {
+        "name": "pop",
+        "value": "0 2px 6px rgb(11 20 27 / 0.1), 0 24px 60px -20px rgb(11 20 27 / 0.45)",
+        "purpose": "Dialogs, drawers, the patient search menu, the docked panel when it overlays the page."
+      },
+      {
+        "name": "selected-frame",
+        "value": "inset 0 0 0 2px #0b141b",
+        "purpose": "The open order in a list."
+      },
+      {
+        "name": "focus-halo",
+        "value": "0 0 0 3px color-mix(in oklab, var(--focus) 20%, transparent)",
+        "purpose": "A focused input, with a border in the focus colour. --focus is ink in the host and ultramarine inside .guest."
+      }
+    ],
+    "focus": {
+      "outline": "2px solid var(--focus)",
+      "offset": "2px",
+      "host": "var(--color-ink)",
+      "guest": "var(--color-guest)"
+    },
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Easing for drawers, sheets and the print motion."
+      },
+      {
+        "name": "print",
+        "value": "420ms ease-out; clip-path inset(0 0 100% 0) to inset(0), translateY(-6px) to 0",
+        "purpose": "The one authored motion: an approval prints as a label."
+      },
+      {
+        "name": "fade",
+        "value": "180ms ease-out; opacity 0 to 1",
+        "purpose": "Scrims and inline evidence opening."
+      },
+      {
+        "name": "slide-in",
+        "value": "220ms ease-out; translateX(20px) and opacity 0 to rest",
+        "purpose": "Right-hand drawer and docked panel."
+      },
+      {
+        "name": "sheet-up",
+        "value": "240ms ease-out; translateY(24px) and opacity 0 to rest",
+        "purpose": "Dialogs, and drawers under 640px."
+      },
+      {
+        "name": "shimmer",
+        "value": "1.4s linear infinite; background-position -400px to 400px",
+        "purpose": "Skeleton loader between sunk and panel."
+      },
+      {
+        "name": "control-transition",
+        "value": "150ms on background-color, border-color, color",
+        "purpose": "Buttons and rows."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "all animation and transition durations 1ms",
+        "purpose": "Applied under prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "wide",
+        "value": "1440px"
+      },
+      {
+        "name": "2xl",
+        "value": "1536px"
+      },
+      {
+        "name": "panel-wide (element width)",
+        "value": "860px"
+      },
+      {
+        "name": "chart grid (container)",
+        "value": "56rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary-lg",
+      "description": "The one ProtocolIQ action in a view: Approve protocol, Next order, Sign in. Ultramarine, so it only appears inside the guest scope.",
+      "html": "<button class=\"ds-btn-primary\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Approve protocol</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border-radius: 4px; font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms; height: 44px; padding: 0 20px; border: 0; background: var(--color-guest, #1b2fcb); color: var(--color-guest-ink, #ffffff); } .ds-btn-primary:hover, .ds-btn-primary:active { background: var(--color-guest-strong, #1423a3); } .ds-btn-primary:focus-visible { outline: 2px solid var(--color-guest, #1b2fcb); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "The default button for host and secondary actions: Edit, Open chart.",
+      "html": "<button class=\"ds-btn-outline\">Open chart</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border-radius: 4px; font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms; height: 36px; padding: 0 14px; border: 1px solid var(--color-rule-strong, #a9b5be); background: var(--color-sheet, #ffffff); color: var(--color-ink, #0b141b); } .ds-btn-outline:hover { border-color: var(--color-ink, #0b141b); background: var(--color-panel, #f3f6f7); } .ds-btn-outline:focus-visible { outline: 2px solid var(--color-ink, #0b141b); outline-offset: 2px; }"
+    },
+    {
+      "name": "Solid Button",
+      "kind": "button",
+      "refersTo": "button-solid",
+      "description": "An ink-filled host action that needs weight without using the guest's colour.",
+      "html": "<button class=\"ds-btn-solid\">Sign order</button>",
+      "css": ".ds-btn-solid { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border-radius: 4px; font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms; height: 36px; padding: 0 14px; border: 0; background: var(--color-ink, #0b141b); color: #fff; } .ds-btn-solid:hover { background: var(--color-ink-2, #2f3c47); } .ds-btn-solid:focus-visible { outline: 2px solid var(--color-ink, #0b141b); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "A quiet action beside the main ones: Re-run live, Undo approval.",
+      "html": "<button class=\"ds-btn-ghost\">Undo approval</button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; border-radius: 4px; font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; font-weight: 600; cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms; height: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--color-ink-2, #2f3c47); } .ds-btn-ghost:hover { background: var(--color-hover, #e9eef1); color: var(--color-ink, #0b141b); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--color-ink, #0b141b); outline-offset: 2px; }"
+    },
+    {
+      "name": "Stickers",
+      "kind": "chip",
+      "refersTo": "flag-risk",
+      "description": "Solid stickers for exceptions a clinician must notice, plus the quiet outlined tag for neutral facts.",
+      "html": "<span class=\"ds-flags\"><span class=\"ds-flag ds-flag-ink\">STAT</span><span class=\"ds-flag ds-flag-risk\">High risk</span><span class=\"ds-flag ds-flag-warn\">Precautions</span><span class=\"ds-flag ds-flag-ok\">Protocoled</span><span class=\"ds-flag ds-flag-guest\">Pick</span><span class=\"ds-tag\">On metformin</span></span>",
+      "css": ".ds-flags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); } .ds-flag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 2px; white-space: nowrap; font-stretch: 76%; text-transform: uppercase; letter-spacing: 0.045em; font-weight: 750; font-size: 12px; line-height: 1; } .ds-flag-ink { background: var(--color-ink, #0b141b); color: #fff; } .ds-flag-risk { background: var(--color-risk, #c41a28); color: #fff; } .ds-flag-warn { background: var(--color-warn, #f2b400); color: var(--color-ink, #0b141b); } .ds-flag-ok { background: var(--color-ok, #136c3c); color: #fff; } .ds-flag-guest { background: var(--color-guest, #1b2fcb); color: var(--color-guest-ink, #ffffff); } .ds-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--color-rule-strong, #a9b5be); border-radius: 2px; font-size: 12px; font-weight: 500; color: var(--color-ink-2, #2f3c47); white-space: nowrap; }"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Text field with a leading search icon. Focus is ink in the host and ultramarine inside ProtocolIQ.",
+      "html": "<label class=\"ds-input-wrap\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input class=\"ds-input\" placeholder=\"Search patient, exam or reason\" aria-label=\"Search orders\"></label>",
+      "css": ".ds-input-wrap { position: relative; display: block; width: 288px; max-width: 100%; color: var(--color-mute, #56636e); } .ds-input-wrap svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; } .ds-input { width: 100%; height: 36px; padding: 0 12px 0 32px; border: 1px solid var(--color-rule-strong, #a9b5be); border-radius: 4px; background: var(--color-sheet, #ffffff); color: var(--color-ink, #0b141b); font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; outline: none; transition: box-shadow 150ms; } .ds-input::placeholder { color: var(--color-mute, #56636e); } .ds-input:hover { border-color: var(--color-ink-2, #2f3c47); } .ds-input:focus { border-color: var(--color-ink, #0b141b); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ink, #0b141b) 20%, transparent); }"
+    },
+    {
+      "name": "Tabs",
+      "kind": "nav",
+      "description": "Section tabs. The current tab is bold ink with a 2px ink underline; counts follow the label.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">Awaiting protocol <span>40</span></button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\">Protocoled <span>0</span></button></div>",
+      "css": ".ds-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--color-rule, #d3dbe0); font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); } .ds-tab { display: flex; align-items: center; gap: 6px; height: 40px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--color-mute, #56636e); white-space: nowrap; cursor: pointer; transition: color 150ms; } .ds-tab span { font-weight: 500; color: var(--color-mute, #56636e); } .ds-tab:hover { color: var(--color-ink, #0b141b); } .ds-tab[aria-selected=true] { border-bottom-color: var(--color-ink, #0b141b); font-weight: 700; color: var(--color-ink, #0b141b); } .ds-tab[aria-selected=true] span { color: var(--color-ink-2, #2f3c47); } .ds-tab:focus-visible { outline: 2px solid var(--color-ink, #0b141b); outline-offset: 2px; }"
+    },
+    {
+      "name": "Label-headed Answer",
+      "kind": "custom",
+      "refersTo": "label-head",
+      "description": "One of ProtocolIQ's three answers, as a row: the question in caps, an optional sticker or tick, the answer line, one short reason, and its source with a chevron at the right. Chosen rows are boxed in 2px ink and show their evidence below the three.",
+      "html": "<div class=\"ds-answer\"><span class=\"ds-answer-head\">Contrast safe?</span><span class=\"ds-answer-source\">ACR Contrast Manual · fixed rules, no model</span><span class=\"ds-answer-flag\">High risk</span><span class=\"ds-answer-line\">Prophylaxis, or a non-contrast CT</span><span class=\"ds-answer-detail\">eGFR 28 (&lt;30, not on dialysis): prophylaxis is recommended.</span></div>",
+      "css": ".ds-answer { display: flex; flex-direction: column; align-items: flex-start; width: 320px; max-width: 100%; padding: 12px 20px 16px; background: var(--color-sheet, #ffffff); color: var(--color-ink, #0b141b); font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); } .ds-answer-head { align-self: stretch; padding-bottom: 4px; border-bottom: 2px solid var(--color-ink, #0b141b); font-stretch: 76%; text-transform: uppercase; letter-spacing: 0.045em; font-weight: 750; font-size: 12px; line-height: 1; line-height: 16px; } .ds-answer-source { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--color-mute, #56636e); } .ds-answer-flag { display: inline-flex; align-items: center; height: 18px; margin-top: 8px; padding: 0 6px; border-radius: 2px; background: var(--color-risk, #c41a28); color: #fff; font-stretch: 76%; text-transform: uppercase; letter-spacing: 0.045em; font-weight: 750; font-size: 12px; line-height: 1; } .ds-answer-line { margin-top: 6px; font-size: 17px; line-height: 1.375; font-weight: 700; letter-spacing: -0.01em; } .ds-answer-detail { margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--color-ink-2, #2f3c47); }"
+    },
+    {
+      "name": "Rating Row",
+      "kind": "custom",
+      "refersTo": "flag-guest",
+      "description": "A row of an evidence list: the nine-cell ACR rating strip, the exam name with tall-man capitals, a sticker, and a citation chip. Lists open with a 2px ink rule.",
+      "html": "<ul class=\"ds-rows\"><li class=\"ds-row ds-row-pick\"><span class=\"ds-rating\"><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell ds-rating-ok\"></span><span class=\"ds-rating-cell\"></span></span><b class=\"ds-rating-n\">8</b><span class=\"ds-row-name\"><b class=\"ds-tall\">CTA</b> abdomen and pelvis <b class=\"ds-tall\">WITHOUT</b> and <b class=\"ds-tall\">WITH</b> IV contrast</span><span class=\"ds-row-flag\">Pick</span></li><li class=\"ds-row\"><span class=\"ds-rating\"><span class=\"ds-rating-cell ds-rating-warn\"></span><span class=\"ds-rating-cell ds-rating-warn\"></span><span class=\"ds-rating-cell ds-rating-warn\"></span><span class=\"ds-rating-cell ds-rating-warn\"></span><span class=\"ds-rating-cell ds-rating-warn\"></span><span class=\"ds-rating-cell\"></span><span class=\"ds-rating-cell\"></span><span class=\"ds-rating-cell\"></span><span class=\"ds-rating-cell\"></span></span><b class=\"ds-rating-n\">5</b><span class=\"ds-row-name\">CT abdomen and pelvis <b class=\"ds-tall\">WITH</b> IV contrast</span><a class=\"ds-cite\" href=\"#\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z\"/><path d=\"m9 12 2 2 4-4\"/></svg><span>ACR rating table</span></a></li></ul>",
+      "css": ".ds-rows { margin: 0; padding: 0; list-style: none; width: 520px; max-width: 100%; border-top: 2px solid var(--color-ink, #0b141b); background: var(--color-sheet, #ffffff); color: var(--color-ink, #0b141b); font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; } .ds-row { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-bottom: 1px solid var(--color-rule, #d3dbe0); transition: background-color 150ms; } .ds-row:hover { background: var(--color-hover, #e9eef1); } .ds-row-pick { background: var(--color-guest-soft, #eceefd); font-weight: 600; } .ds-rating { display: inline-flex; gap: 1px; flex-shrink: 0; } .ds-rating-cell { width: 5px; height: 14px; background: var(--color-rule, #d3dbe0); } .ds-rating-ok { background: var(--color-ok, #136c3c); } .ds-rating-warn { background: var(--color-warn, #f2b400); } .ds-rating-risk { background: var(--color-risk, #c41a28); } .ds-rating-n { width: 1ch; margin-left: -6px; text-align: center; font-weight: 800; } .ds-row-name { flex: 1; min-width: 0; } .ds-tall { font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; } .ds-row-flag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 2px; background: var(--color-guest, #1b2fcb); color: var(--color-guest-ink, #ffffff); font-stretch: 76%; text-transform: uppercase; letter-spacing: 0.045em; font-weight: 750; font-size: 12px; line-height: 1; } .ds-cite { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--color-guest, #1b2fcb); text-decoration: none; } .ds-cite span { text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 30%, transparent); text-underline-offset: 3px; } .ds-cite:hover span { text-decoration-color: currentColor; } .ds-cite:focus-visible { outline: 2px solid var(--color-guest, #1b2fcb); outline-offset: 2px; }"
+    },
+    {
+      "name": "Printed Protocol Label",
+      "kind": "custom",
+      "refersTo": "protocol-label",
+      "description": "What an approval becomes: a square, ink-bordered label with an ink header strip. It enters with the print motion, the one authored animation.",
+      "html": "<div class=\"ds-label\" role=\"status\"><div class=\"ds-label-head\"><span class=\"ds-label-stamp\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>Protocol approved</span><span>Dec 1, 2026, 12:05 PM · Dr. Demo</span></div><div class=\"ds-label-name\">Evander Lindqvist<span>82 y · male</span></div><dl class=\"ds-label-rows\"><dt>Exam</dt><dd><b class=\"ds-label-tall\">CT ANGIO</b> abdomen and pelvis</dd><dt>Protocol</dt><dd>CTA Abd/Pelvis - Active Bleeder (Dual Energy) · GE #6.79</dd><dt>Contrast</dt><dd>IV iodinated contrast</dd><dt>Record</dt><dd>Written to FHIR as <code>ServiceRequest/protocoliq-wl-e10</code></dd></dl></div>",
+      "css": ".ds-label { width: 640px; max-width: 100%; border: 2px solid var(--color-ink, #0b141b); background: var(--color-sheet, #ffffff); color: var(--color-ink, #0b141b); font-family: var(--font-sans, Archivo, ui-sans-serif, system-ui, sans-serif); font-size: 14px; line-height: 20px; animation: ds-print 420ms cubic-bezier(0.22, 1, 0.36, 1) both; } .ds-label-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 12px; background: var(--color-ink, #0b141b); color: #fff; font-size: 12px; line-height: 16px; } .ds-label-stamp { display: inline-flex; align-items: center; gap: 6px; font-stretch: 76%; text-transform: uppercase; letter-spacing: 0.045em; font-weight: 750; font-size: 12px; line-height: 1; } .ds-label-stamp svg { width: 14px; height: 14px; } .ds-label-name { padding: 6px 12px; border-bottom: 1px solid var(--color-rule, #d3dbe0); font-size: 17px; line-height: 22.4px; font-weight: 800; letter-spacing: -0.01em; } .ds-label-name span { margin-left: 8px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--color-ink-2, #2f3c47); } .ds-label-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 16px; margin: 0; padding: 8px 12px; } .ds-label-rows dt { font-size: 12px; line-height: 20px; color: var(--color-mute, #56636e); } .ds-label-rows dd { margin: 0; min-width: 0; font-weight: 600; } .ds-label-rows code { font-family: var(--font-mono, ui-monospace, 'SF Mono', Menlo, Consolas, monospace); font-size: 0.92em; word-break: break-all; } .ds-label-tall { font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; } @keyframes ds-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-6px); } to { clip-path: inset(0 0 0 0); transform: none; } } @media (prefers-reduced-motion: reduce) { .ds-label { animation-duration: 1ms; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Dispensing Label",
+    "overview": "A protocol is dispensed to a patient, so each decision is set like a medication label. Text is black on white. Nothing is faint. Rank comes from weight, width and rules, not from size or colour. The app is a working tool for a radiologist clearing a CT worklist, so screens are dense and columns hold still.\n\nTwo parties share every screen and each has one colour. Cedar EHR is the host and wears evergreen in its top bar. ProtocolIQ is the guest and wears ultramarine, on white label stock that lifts slightly off a cool grey bench. Red and yellow are stickers: solid, small, in capitals, and present only where a clinician must look.\n\nThe DICOM viewer (`web/src/viewer/Viewer.tsx`) is outside this system. It stays dark (near-black ground, white text at reduced opacity, larger radii) because images are read on black. None of its values are tokens and none should be copied to other screens.",
+    "keyCharacteristics": [
+      "White sheets on a grey bench, divided by 1px rules.",
+      "One typeface, Archivo, in two widths: normal for text, narrowed capitals for label heads and stickers.",
+      "Two text sizes on working screens (12px and 14px). A third (17px) for the answer line and the patient's name. A fourth (22px) for a page's own heading.",
+      "Square corners: 4px on controls and sheets, 2px on stickers, 0 on a printed label.",
+      "2px ink rules open every list and sit under every label head.",
+      "Status is a sticker beside the value. Numbers stay in ink.",
+      "Tall-man capitals on WITH, WITHOUT and ANGIO in every exam name.",
+      "One authored motion: an approval prints as a label."
+    ],
+    "rules": [
+      {
+        "name": "The Guest Rule",
+        "body": "Ultramarine marks ProtocolIQ and nothing else. Host chrome (worklist, chart, patient list) is ink on white. Wrap any ProtocolIQ surface in `.guest` so focus rings, carets and form accents turn ultramarine; outside it they are ink.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sticker Rule",
+        "body": "Red and yellow are solid stickers with a word on them. They are never a tint, a border, a background wash or a text colour. A value that crosses a threshold stays in ink and gets a sticker beside it. The two other places status colour is filled solid are the cells of the nine-cell rating strip and the dashed threshold lines on the eGFR chart.",
+        "section": "colors"
+      },
+      {
+        "name": "The Clear Is Quiet Rule",
+        "body": "A result that needs no attention is a green tick and its word, with no sticker. Missing or neutral values are plain mute text.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Sizes Rule",
+        "body": "Working screens use meta (12px) and ui (14px). Lead is reserved for the answer line and the patient's name. Title is reserved for a page's heading. If something needs more rank, give it weight, capitals or a rule, not a new size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Label Head Rule",
+        "body": "A label head is narrowed capitals at 12px with a 2px ink rule beneath it. It names the field directly below: the question an answer responds to (\"Right exam?\"), or a console collection. It is a field head, not a decoration: do not set one above a page heading as a kicker.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tall-Man Rule",
+        "body": "Every exam and protocol name goes through `ExamName` (`web/src/exam.tsx`). WITH, WITHOUT and ANGIO (also CTA) are set in tall-man capitals at weight 800; the rest of the name is sentence case; \"and\" between WITH and WITHOUT stays lowercase at medium weight. The original order string is kept as the tooltip.",
+        "section": "typography"
+      },
+      {
+        "name": "The Text-Face Numbers Rule",
+        "body": "Clinical numbers (eGFR, weight, seconds, ratings) stay in Archivo with tabular figures. Monospace is for identifiers, codes and URLs only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Bench Rule",
+        "body": "A card on the bench is flat with a 1px rule. Only ProtocolIQ's sheet and overlays cast a shadow. Cards are never nested inside cards.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Ink Selection Rule",
+        "body": "Selection is drawn in ink, not in colour: a 2px ink underline on the current tab, a 3px underline on the current host nav item and under the selected answer, an inset 2px ink frame around the open row, an ink fill on the active filter segment.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do set every exam and protocol name with `ExamName` so WITH, WITHOUT and ANGIO are in tall-man capitals.",
+      "Do put a sticker beside a value that crosses a threshold and leave the value in ink.",
+      "Do wrap every ProtocolIQ surface in `.guest` and keep host screens free of ultramarine, apart from the ProtocolIQ button that opens the plugin.",
+      "Do open every list, option group and settings table with a 2px ink rule and separate rows with 1px `rule`.",
+      "Do keep working screens on 12px and 14px, and reach for weight, caps or a rule before a larger size.",
+      "Do show selection in ink: an underline, an inset frame or an ink fill.",
+      "Do keep text at `mute` (#56636e) or darker.",
+      "Do keep clinical numbers in Archivo with tabular figures; use `.code` for identifiers and URLs.",
+      "Do keep table columns at fixed widths so rows do not shift.",
+      "Do let a ProtocolIQ panel choose its layout from its own width (860px), so it works both full and docked."
+    ],
+    "donts": [
+      "Don't colour a number or word red or yellow, and don't use tinted status backgrounds, tinted pills or coloured side borders.",
+      "Don't use green, yellow or red for anything that is not clinical status.",
+      "Don't use ultramarine for host chrome or for decoration.",
+      "Don't nest a card inside a card, or add a shadow to a card on the bench.",
+      "Don't round anything past 4px except a dot.",
+      "Don't add gradients, blurred backgrounds or a second typeface.",
+      "Don't set a label head above a page heading as a kicker; it heads a field and nothing else.",
+      "Don't add a second authored animation; the printed label is the one.",
+      "Don't copy the DICOM viewer's dark palette, sizes or radii onto any other screen."
+    ]
+  }
+}

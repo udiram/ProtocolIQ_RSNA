@@ -19,6 +19,7 @@ def ids(d):
     return {h.rule_id for h in d.hits}
 
 
+@pytest.mark.corpus
 def test_every_rule_passage_is_found_in_the_manual():
     passages, quotes, missing = load_rule_passages()
     assert missing == []
@@ -43,6 +44,7 @@ def test_egfr_bands(egfr, decision, rule):
     assert d.decision == decision and rule in ids(d)
 
 
+@pytest.mark.corpus
 def test_cited_hits_carry_manual_quotes():
     d = evaluate_contrast(patient(13.9), today=TODAY)
     h = next(h for h in d.hits if h.rule_id == "EGFR_LT_30")
@@ -85,3 +87,30 @@ def test_allergies():
 def test_gadolinium_reaction_does_not_call_for_premedication():
     d = evaluate_contrast(patient(allergies=[Allergy(substance="Gadobutrol", is_gadolinium_contrast=True)]), today=TODAY)
     assert d.decision == "ok" and "OTHER_CLASS_REACTION" in ids(d)
+
+
+def test_a_stat_order_is_not_held_for_a_missing_or_old_egfr():
+    """ACR manual, emergency setting: eGFR screening may be deferred. A routine order still waits for labs."""
+    assert evaluate_contrast(patient(None), today=TODAY, priority="routine").decision == "needs_data"
+    missing = evaluate_contrast(patient(None), today=TODAY, priority="stat")
+    assert missing.decision == "precautions" and missing.emergent and ids(missing) == {"EGFR_MISSING_STAT"}
+    old = evaluate_contrast(patient(80, days_old=126), today=TODAY, priority="stat")
+    assert old.decision == "precautions" and "EGFR_STALE_STAT" in ids(old) and "EGFR_STALE" not in ids(old)
+    assert evaluate_contrast(patient(80, days_old=126), today=TODAY, priority="asap").decision == "needs_data"
+
+
+def test_a_stat_order_stays_high_risk_but_says_contrast_is_not_withheld_on_kidney_function_alone():
+    d = evaluate_contrast(patient(28, on_metformin=True), today=TODAY, priority="stat")
+    assert d.decision == "high_risk" and {"EGFR_LT_30", "LIFE_THREATENING", "METFORMIN_HOLD"} <= ids(d)
+    assert "LIFE_THREATENING" not in ids(evaluate_contrast(patient(28), today=TODAY))  # routine: unchanged
+    assert "LIFE_THREATENING" not in ids(evaluate_contrast(patient(8, on_dialysis=True), today=TODAY, priority="stat"))
+    assert evaluate_contrast(patient(80), agent="none", today=TODAY, priority="stat").decision == "not_needed"
+
+
+@pytest.mark.corpus
+def test_the_emergency_rules_quote_the_manual():
+    d = evaluate_contrast(patient(None), today=TODAY, priority="stat")
+    h = d.hits[0]
+    assert h.citation_id == "acrcm:emergent_defer_egfr" and "defer eGFR screening" in h.quote and "p.46" in h.source
+    lt = next(h for h in evaluate_contrast(patient(20), today=TODAY, priority="stat").hits if h.rule_id == "LIFE_THREATENING")
+    assert "should not be withheld" in lt.quote and "p.48" in lt.source

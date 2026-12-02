@@ -1,86 +1,62 @@
-// Live protocoling for one order: three plain answers that fill in as the model decides,
-// each expandable to its evidence. Starts on its own when the plugin opens.
-import { AlertTriangle, Check, ChevronDown, CircleCheck, Loader2, Minus, OctagonAlert, Pencil, RotateCcw, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+// Live protocoling for one order, told in the order a radiologist reads it: one line that says whether anything
+// needs a decision, then the three answers as short rows, then Approve. Evidence, the cited page and the model's
+// reasoning stay closed until asked for; only an answer that is flagged opens on its own. A wide panel shows the
+// cited page beside the evidence, a narrow (docked) one opens pages in the drawer.
+import { ArrowRight, BadgeCheck, Check, ChevronDown, Loader2, Pencil, RotateCcw, Undo2 } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  api, streamRecommendation, type AcrBrief, type Brief, type ContrastDecision, type Partial, type Phase, type ProtocolRef, type RecResult,
+  api, ApiError, streamRecommendation, type AcrBrief, type ApprovalRecord, type Brief, type ContrastDecision, type Partial, type Phase, type ProtocolRef, type RecResult,
 } from "../api";
+import { ExamName } from "../exam";
 import { AGENT, fmtDate, type Tone } from "../format";
-import { ContrastDetails, ExamDetails, ProtocolDetails, RatingPill } from "../Parts";
-import { Badge, Button, Label, Sheet, cx } from "../ui";
+import { ContrastDetails, ExamDetails, ProtocolDetails, Rating } from "../Parts";
+import { PassagesContext, SourceView } from "../Source";
+import { BorderBeam } from "border-beam";
+import { ThinkingOrb, type OrbState } from "thinking-orbs";
+import { Button, Flag, IconButton, Sheet, SourceContext, cx, inputCls, useWide, type SourceRequest } from "../ui";
 
 type RowStatus = Tone | "pending" | "running";
+interface RowData { status: RowStatus; flag?: ReactNode; answer: ReactNode; detail?: ReactNode }
 
-const ICON: Record<string, ReactNode> = {
-  ok: <CircleCheck className="size-5 text-ok" aria-label="OK" />,
-  warn: <AlertTriangle className="size-5 text-warn" aria-label="Needs attention" />,
-  risk: <OctagonAlert className="size-5 text-risk" aria-label="High risk" />,
-  neutral: <Minus className="size-5 text-subtle" aria-hidden />,
-  info: <Minus className="size-5 text-subtle" aria-hidden />,
-  accent: <CircleCheck className="size-5 text-accent" aria-hidden />,
-  pending: <span className="grid size-5 place-items-center"><span className="size-2 rounded-full bg-line-strong" /></span>,
-  running: <Loader2 className="size-5 animate-spin text-accent" aria-label="Working" />,
-};
-
-function Row({
-  n, question, source, status, answer, detail, children, open, onToggle, fresh,
-}: {
-  n: number; question: string; source: string; status: RowStatus; answer: ReactNode; detail?: ReactNode;
-  children?: ReactNode; open: boolean; onToggle: () => void; fresh?: boolean;
-}) {
-  const canOpen = !!children;
-  return (
-    <div className={cx("border-t border-line first:border-t-0", open && "bg-white/[0.015]")}>
-      <button
-        onClick={canOpen ? onToggle : undefined}
-        aria-expanded={canOpen ? open : undefined}
-        disabled={!canOpen}
-        className={cx("flex w-full items-start gap-3 px-4 py-4 text-left sm:px-5", canOpen && "cursor-pointer hover:bg-white/[0.02]")}
-      >
-        <span className="mt-0.5 shrink-0">{ICON[status]}</span>
-        <span className={cx("min-w-0 flex-1", fresh && "fade")}>
-          <span className="flex flex-wrap items-baseline gap-x-2 text-[11.5px] text-subtle">
-            <span className="font-medium uppercase tracking-[0.08em]">{n} · {question}</span>
-            <span>{source}</span>
-          </span>
-          <span className="mt-1 block text-[15.5px] font-semibold leading-snug tracking-[-0.01em] text-fg">{answer}</span>
-          {detail && <span className="mt-1 block text-[13px] leading-relaxed text-muted">{detail}</span>}
-        </span>
-        {canOpen && (
-          <span className="mt-1 flex shrink-0 items-center gap-1 text-[12px] text-subtle">
-            {open ? "Hide" : "Evidence"}
-            <ChevronDown className={cx("size-4 transition-transform duration-200", open && "rotate-180")} aria-hidden />
-          </span>
-        )}
-      </button>
-      {open && children && <div className="fade px-4 pb-5 pl-[48px] sm:px-5 sm:pl-[52px]">{children}</div>}
-    </div>
-  );
-}
-
-export function contrastAnswer(d: ContrastDecision): { status: Tone; answer: string } {
+export function contrastAnswer(d: ContrastDecision): { status: Tone; answer: string; flag?: string } {
   if (d.agent === "none") return { status: "ok", answer: "No IV contrast for this CT" };
   switch (d.decision) {
     case "ok": return { status: "ok", answer: "Give IV contrast" };
-    case "precautions": return { status: "warn", answer: "Give IV contrast, with precautions" };
-    case "needs_data": return { status: "warn", answer: "Get a current eGFR before contrast" };
-    case "high_risk": return { status: "risk", answer: "High risk: prophylaxis or a non-contrast CT" };
+    case "precautions":
+      // a STAT order is not held for a missing or old eGFR (ACR manual, emergency setting)
+      if (d.hits.some((h) => h.rule_id === "EGFR_MISSING_STAT" || h.rule_id === "EGFR_STALE_STAT")) return { status: "warn", answer: "Give IV contrast; don't wait for an eGFR", flag: "Precautions" };
+      return { status: "warn", answer: "Give IV contrast, with precautions", flag: "Precautions" };
+    case "needs_data": return { status: "warn", answer: "Get a current eGFR before contrast", flag: "Needs labs" };
+    case "high_risk":
+      if (d.hits.some((h) => h.rule_id === "LIFE_THREATENING")) return { status: "risk", answer: "Prophylaxis; don't withhold if life-threatening", flag: "High risk" };
+      return { status: "risk", answer: "Prophylaxis, or a non-contrast CT", flag: "High risk" };
     default: return { status: "neutral", answer: AGENT[d.agent] };
   }
 }
 
-export function topReason(d: ContrastDecision): string | undefined {
-  const order = { stop: 0, caution: 1, info: 2 } as const;
-  return [...d.hits].sort((a, b) => order[a.severity] - order[b.severity])[0]?.message;
+const SEVERITY = { stop: 0, caution: 1, info: 2 } as const;
+
+/** One short line for the contrast row. Rule messages read "finding: what to do"; the answer already says what
+ *  to do, so a flagged answer shows only the finding, and says how many more rules fired. */
+export function reasonLine(d: ContrastDecision): string | undefined {
+  const hits = [...d.hits].sort((a, b) => SEVERITY[a.severity] - SEVERITY[b.severity]);
+  const top = hits[0];
+  if (!top) return undefined;
+  if (top.severity === "info") return top.message.replace(/\.$/, "");
+  const more = hits.filter((h) => h.severity !== "info").length - 1;
+  return top.message.split(/[:;]/)[0] + (more > 0 ? ` · ${more} more rule${more > 1 ? "s" : ""}` : "");
 }
 
-const STEP: Record<string, string> = {
-  patient: "Reading the record",
-  contrast: "Applying contrast rules",
-  candidates: "Searching ACR and UW sources",
-  model: "Deciding",
-  validate: "Checking quotes",
-};
+/** The orb's motion for each step: wiring up to the record, scanning the sources, composing, then checking. */
+const ORB: OrbState[] = ["connecting", "connecting", "searching", "composing", "solving"];
+
+const STEPS: [string, string][] = [
+  ["patient", "Reading the record"],
+  ["contrast", "Applying the contrast rules"],
+  ["candidates", "Searching the ACR and UW sources"],
+  ["model", "Choosing the exam and protocol"],
+  ["validate", "Checking every quote against its page"],
+];
 
 interface Live {
   step: string;
@@ -94,15 +70,126 @@ interface Live {
 function phaseLine(phases: Phase[], agent: string): string {
   const short = (n: string) => n.replace(/\s*phase$/i, "").replace(/\s*\(.*?\)\s*/g, " ").trim();
   if (!phases.length) return "";
-  if (phases.some((p) => p.delay_seconds != null)) return phases.map((p) => (p.delay_seconds != null ? `${short(p.name)} ${p.delay_seconds}s` : short(p.name))).join(" → ");
+  if (phases.some((p) => p.delay_seconds != null)) return phases.map((p) => (p.delay_seconds != null ? `${short(p.name)} ${p.delay_seconds} s` : short(p.name))).join(" → ");
   return phases.map((p) => short(p.name)).join(" → ") + (agent === "none" ? "" : " (bolus-tracked)");
 }
 
-/* ---------------------------------------------------------------- edit sheet */
+/* ---------------------------------------------------------------- the three answers */
 
-function EditSheet({ open, onClose, brief, result, onApprove, busy }: {
+const QUESTIONS = [
+  { q: "Right exam?", source: "ACR Appropriateness Criteria" },
+  { q: "Contrast safe?", source: "ACR Contrast Manual · fixed rules" },
+  { q: "Which protocol?", source: "UW/GE CT Protocols v11" },
+] as const;
+
+function Glyph({ status }: { status: RowStatus }) {
+  if (status === "running") return <Loader2 className="mt-[3px] size-4 shrink-0 animate-spin text-guest" aria-label="Working" />;
+  if (status === "ok") return <Check className="mt-[3px] size-4 shrink-0 text-ok" strokeWidth={3} aria-label="OK" />;
+  return null;
+}
+
+/** One answer: the question, the answer in a line, a short reason, and the source it rests on. The three stay
+ *  together as the summary; choosing one opens its evidence directly beneath it, and the row and its evidence are
+ *  boxed in ink as one card, like the open order in the worklist. A row with nothing to show yet is not a button. */
+function AnswerRow({ n, row, wide, open, onToggle, children }: { n: number; row: RowData; wide: boolean; open: boolean; onToggle: (() => void) | null; children?: ReactNode }) {
+  const { q, source } = QUESTIONS[n - 1];
+  const quiet = row.status === "pending" || row.status === "running";
+  const head = (
+    <>
+      <span className={cx("caps text-meta text-ink", wide && "pt-1")}>{q}</span>
+      <span className={cx("min-w-0", wide ? "col-start-2 row-start-1" : "col-span-2 row-start-2 mt-1.5")}>
+        <span className="flex items-start gap-x-2">
+          {row.flag ? <span className="mt-0.5 shrink-0">{row.flag}</span> : <Glyph status={row.status} />}
+          <span className={cx("min-w-0 text-lead leading-snug tracking-[-0.01em]", quiet ? "font-medium text-mute" : "font-bold text-ink")}>{row.answer}</span>
+        </span>
+        {row.detail && <span className="mt-0.5 block text-ink-2">{row.detail}</span>}
+      </span>
+      <span className={cx("flex min-w-0 items-center justify-end gap-1.5 text-meta transition-colors group-hover:text-ink", wide && "col-start-3 row-start-1 pt-1", open ? "font-semibold text-ink" : "text-mute")}>
+        <span className="truncate">{source}</span>
+        {onToggle && <ChevronDown className={cx("size-4 shrink-0 transition-transform duration-200", open && "rotate-180")} aria-hidden />}
+      </span>
+    </>
+  );
+  const grid = cx("grid w-full items-start gap-x-5 border-b border-rule px-4 py-3 text-left sm:px-5", wide ? "min-h-[70px] grid-cols-[132px_minmax(0,1fr)_auto]" : "grid-cols-[auto_minmax(0,1fr)]");
+  if (!onToggle) return <div className={cx(grid, "group")}>{head}</div>;
+  return (
+    <div className="relative">
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={open ? "answer-evidence" : undefined} title={open ? "Hide the evidence" : "Show the evidence"}
+        className={cx(grid, "group cursor-pointer transition-colors", !open && "hover:bg-panel")}>{head}</button>
+      {open && children}
+      {/* the ink frame is drawn over the row and its evidence together, so the open answer reads as one taller card */}
+      {open && <div aria-hidden className="pointer-events-none absolute inset-0 z-[2] border-2 border-ink" />}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- approval */
+
+/** The approved protocol, printed like a dispensing label: who, what exam, which protocol, contrast, and where it was written. */
+function ProtocolLabel({ brief, approval }: { brief: Brief; approval: ApprovalRecord }) {
+  const at = new Date(approval.at);
+  const when = Number.isNaN(at.getTime()) ? approval.at : `${fmtDate(approval.at.slice(0, 10))}, ${at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  const rows: [string, ReactNode][] = [
+    ["Exam", <ExamName text={approval.exam} />],
+    ["Protocol", approval.protocol ? <><ExamName text={approval.protocol} />{approval.ge_numbers ? ` · GE #${approval.ge_numbers.split("/")[0]}` : ""}</> : "None chosen"],
+    ["Contrast", <>{AGENT[approval.contrast as keyof typeof AGENT] ?? approval.contrast}{approval.contrast_risk?.length ? <span className="text-ink-2"> · high risk reviewed by the approver</span> : null}</>],
+    ...(approval.evidence_gaps?.length ? [["Reviewed", approval.evidence_gaps.join(" ")] as [string, ReactNode]] : []),
+    ...(approval.note ? [["Note", approval.note] as [string, ReactNode]] : []),
+    ["Record", approval.fhir.ok
+      ? <>Written to FHIR as <span className="code break-all">{approval.fhir.service_request}</span></>
+      : approval.fhir.partial
+        ? <span title={approval.fhir.error}>The order was written to FHIR as <span className="code break-all">{approval.fhir.service_request}</span>, but the record of who approved it was not. Undo and approve again to retry.</span>
+        : <span title={approval.fhir.error}>Saved in ProtocolIQ. The FHIR server did not accept the write, so the order there is unchanged.</span>],
+  ];
+  return (
+    <div className="print min-w-0 max-w-[640px] flex-[3_1_380px] border-2 border-ink bg-sheet" role="status">
+      <div className="flex items-center justify-between gap-3 bg-ink px-3 py-1 text-white">
+        <span className="caps flex items-center gap-1.5 text-meta"><Check className="size-3.5" strokeWidth={3} aria-hidden />Protocol approved</span>
+        <span className="text-meta">{when} · Dr. Demo</span>
+      </div>
+      <div className="border-b border-rule px-3 py-1.5 text-lead font-extrabold tracking-[-0.01em]">
+        {brief.patient?.name}{brief.patient?.age != null && <span className="ml-2 text-ui font-medium text-ink-2">{brief.patient.age} y · {brief.patient.sex ?? ""}</span>}
+      </div>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 px-3 py-2">
+        {rows.map(([k, v]) => (<div key={k} className="contents"><dt className="text-meta leading-5 text-mute">{k}</dt><dd className="min-w-0 font-semibold">{v}</dd></div>))}
+      </dl>
+    </div>
+  );
+}
+
+interface Approving { exam: string; protocolId: string | null; note: string; ack: boolean }
+
+/** High-risk contrast is the one hard stop: these are the findings the approver must say they have reviewed. */
+const highRisk = (d: ContrastDecision | null | undefined) => (d && d.agent !== "none" && d.decision === "high_risk" ? d.hits.filter((h) => h.severity !== "info") : []);
+
+/** What the proposal could not ground in its sources. A quote found on its page shows the citation is real, not
+ *  that the choice is right; a missing scenario or quote means nobody has checked that answer yet. */
+function evidenceGaps(rec: RecResult["recommendation"]): string[] {
+  const cited = [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null));
+  const missing = cited.filter((f) => f.status !== "supported").length;
+  return [
+    ...(rec.exam.value ? [] : ["no ACR scenario matched, so the exam is unchecked against ACR"]),
+    ...(rec.protocol.value ? [] : ["no UW protocol matched"]),
+    ...(missing ? [`${missing} quote${missing > 1 ? "s" : ""} not found on the cited page`] : []),
+  ];
+}
+
+/** The only things that stop an approval: high-risk contrast, and evidence the proposal could not ground. */
+function ReviewAck({ risks, gaps, checked, onChange }: { risks: ContrastDecision["hits"]; gaps: string[]; checked: boolean; onChange: (v: boolean) => void }) {
+  const items = [...risks.map((h) => h.message.split(/[:;]/)[0]), ...gaps];
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-[3px] size-4 shrink-0 cursor-pointer accent-ink" />
+      <span><b className="font-semibold">{risks.length ? "I have reviewed the contrast risk" : "I have reviewed this myself"}</b><span className="text-ink-2">: {items.join("; ")}. Recorded with the approval.</span></span>
+    </label>
+  );
+}
+
+function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
   open: boolean; onClose: () => void; brief: Brief; result: RecResult;
-  onApprove: (v: { exam: string; protocolId: string | null; note: string }) => void; busy: boolean;
+  /** The server refused the approval (it re-runs the checks on the exam chosen here): shown, with the review box. */
+  refused: string | null;
+  onApprove: (v: Approving) => void; busy: boolean;
 }) {
   const rec = result.recommendation;
   const exams = [
@@ -113,36 +200,47 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy }: {
   const [exam, setExam] = useState(rec.change_suggested && exams[0] ? exams[0].v : brief.order.text);
   const [proto, setProto] = useState<string | null>(protos[0]?.id ?? null);
   const [note, setNote] = useState("");
-  const opt = (active: boolean) => cx("flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition-colors", active ? "border-accent/50 bg-accent/[0.06]" : "border-line hover:bg-white/[0.03]");
+  const [ack, setAck] = useState(false);
+  // the contrast answer for the exam chosen here, which may not be the one the proposal led with
+  const decision = exam === brief.order.text ? rec.contrast_ordered ?? rec.contrast : rec.contrast;
+  const risks = highRisk(decision);
+  const gaps = [...evidenceGaps(rec), ...(refused && !risks.length ? [refused.replace(/\.$/, "")] : [])];
+  const opt = (active: boolean) => cx("flex cursor-pointer items-center gap-3 border-b border-rule px-2 py-2.5 transition-colors", active ? "bg-guest-soft" : "hover:bg-hover");
   return (
     <Sheet open={open} onClose={onClose} title="Edit before approving"
-      footer={<div className="flex justify-end"><Button variant="primary" loading={busy} onClick={() => onApprove({ exam, protocolId: proto, note })} icon={<Check className="size-4" />}>Approve</Button></div>}>
-      <Label>CT exam</Label>
-      <div className="mt-2 space-y-2">
-        {exams.map((o) => (
-          <label key={o.v} className={opt(exam === o.v)}>
-            <input type="radio" name="exam" checked={exam === o.v} onChange={() => setExam(o.v)} className="accent-[#6ea8ff]" />
-            <RatingPill r={o.r} size="sm" />
-            <span className="flex-1 text-[14px]">{o.v}</span>
-            <span className="text-[12px] text-muted">{o.tag}</span>
-          </label>
-        ))}
-      </div>
-      <Label className="mt-6">UW protocol</Label>
-      <div className="mt-2 space-y-2">
-        {protos.map((p) => (
-          <label key={p.id} className={opt(proto === p.id)}>
-            <input type="radio" name="proto" checked={proto === p.id} onChange={() => setProto(p.id)} className="accent-[#6ea8ff]" />
-            <span className="flex-1 text-[14px]">{p.name}</span>
-            <span className="num text-[12px] text-muted">#{p.ge_numbers.split("/")[0]}</span>
-          </label>
-        ))}
-      </div>
+      footer={<div className="flex items-center justify-between gap-3"><span className="text-meta text-mute">Your choices replace the proposal.</span><Button variant="primary" loading={busy} disabled={risks.length + gaps.length > 0 && !ack} onClick={() => onApprove({ exam, protocolId: proto, note, ack })} icon={<Check className="size-4" />}>Approve</Button></div>}>
+      <fieldset>
+        <legend className="text-meta font-semibold text-mute">CT exam</legend>
+        <div className="mt-1.5 border-t-2 border-ink">
+          {exams.map((o) => (
+            <label key={o.v} className={opt(exam === o.v)}>
+              <input type="radio" name="exam" checked={exam === o.v} onChange={() => setExam(o.v)} />
+              <ExamName text={o.v} className="min-w-0 flex-1 font-semibold" />
+              <Rating r={o.r} />
+              <span className="w-24 text-right text-meta text-mute">{o.tag}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="mt-6">
+        <legend className="text-meta font-semibold text-mute">UW protocol</legend>
+        <div className="mt-1.5 border-t-2 border-ink">
+          {protos.map((p) => (
+            <label key={p.id} className={opt(proto === p.id)}>
+              <input type="radio" name="proto" checked={proto === p.id} onChange={() => setProto(p.id)} />
+              <ExamName text={p.name} className="min-w-0 flex-1 font-semibold" />
+              <span className="text-meta text-mute">GE #{p.ge_numbers.split("/")[0]}</span>
+            </label>
+          ))}
+          {!protos.length && <p className="py-2.5 text-mute">No UW protocol matched this order.</p>}
+        </div>
+      </fieldset>
+      {risks.length + gaps.length > 0 && <div className="mt-6"><ReviewAck risks={risks} gaps={gaps} checked={ack} onChange={setAck} /></div>}
       <label className="mt-6 block">
-        <Label>Note to the technologist</Label>
+        <span className="text-meta font-semibold text-mute">Note to the technologist</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
           placeholder="Optional, e.g. confirm weight before choosing the dual-energy protocol."
-          className="mt-2 w-full resize-none rounded-xl border border-line bg-white/[0.02] px-3.5 py-3 text-[14px] placeholder:text-subtle focus:border-accent/60 focus:outline-none" />
+          className={cx(inputCls, "mt-1.5 resize-none py-2.5")} />
       </label>
     </Sheet>
   );
@@ -151,7 +249,7 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy }: {
 /* ---------------------------------------------------------------- component */
 
 export function Recommendation({
-  brief, preContrast, cache, setCache, onBriefChange, onProtocol,
+  brief, preContrast, cache, setCache, onBriefChange, onProtocol, onContrast, onNext,
 }: {
   brief: Brief;
   preContrast: ContrastDecision | null; // iodinated check from the chart, before any proposal
@@ -159,23 +257,35 @@ export function Recommendation({
   setCache: (id: string, r: RecResult) => void;
   onBriefChange: (b: Brief) => void;
   onProtocol: (p: ProtocolRef | null) => void;
+  /** The contrast answer for the recommended exam, as soon as it is known (the scanner setup follows it). */
+  onContrast: (d: ContrastDecision | null) => void;
+  onNext?: (() => void) | null;
 }) {
   const id = brief.order.order_id;
   const [result, setResult] = useState<RecResult | null>(cache.get(id) ?? null);
   const [live, setLive] = useState<Live | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(null); // which answer's evidence is open, if any
+  const [pane, setPane] = useState<SourceRequest | null>(null); // wide: the page shown beside the open evidence
   const [editOpen, setEditOpen] = useState(false);
   const [approving, setApproving] = useState(false);
   const [why, setWhy] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null); // the server's reason for refusing an approval
+  const [ack, setAck] = useState(false); // high-risk contrast: the approver has said they reviewed it
   const cancel = useRef<(() => void) | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const wide = useWide(root, 860);
+  const passages = useContext(PassagesContext);
   const [, tick] = useState(0);
 
   const run = useCallback((fresh: boolean) => {
     cancel.current?.();
     setError(null);
     setOpen(null);
+    setPane(null);
     setResult(null);
+    setAck(false);
     setLive({ step: "patient", started: Date.now() });
     cancel.current = streamRecommendation(id, fresh, {
       onStage: (s) => setLive((l) => l && { ...l, step: s.step }),
@@ -207,158 +317,272 @@ export function Recommendation({
     return () => clearInterval(t);
   }, [live]);
 
-  const approve = async (v: { exam: string; protocolId: string | null; note: string }) => {
+  const approve = async (v: Approving) => {
     if (!result) return;
     const rec = result.recommendation;
     const p = [rec.protocol.value, ...rec.protocol_alternatives].find((x) => x?.id === v.protocolId) ?? null;
-    const agent = v.exam === brief.order.text ? rec.contrast_ordered?.agent ?? rec.contrast.agent : rec.contrast.agent;
+    const decision = v.exam === brief.order.text ? rec.contrast_ordered ?? rec.contrast : rec.contrast;
+    if (highRisk(decision).length + evidenceGaps(rec).length > 0 && !v.ack) {
+      setError("This proposal has something that needs your review. Confirm you have reviewed it, then approve.");
+      return;
+    }
     setApproving(true);
     setError(null);
+    setRefused(null);
     try {
-      const record = await api.approve(id, { exam: v.exam, protocol: p?.name ?? null, ge_numbers: p?.ge_numbers ?? null, contrast: agent, note: v.note || null, rationale: rec.rationale });
+      const record = await api.approve(id, { exam: v.exam, protocol: p?.name ?? null, ge_numbers: p?.ge_numbers ?? null, note: v.note || null, rationale: rec.rationale, contrast_acknowledged: v.ack, evidence_acknowledged: v.ack });
       onBriefChange({ ...brief, status: "approved", approval: record });
       setEditOpen(false);
     } catch (e) {
       setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) setRefused(e.message);
     } finally {
       setApproving(false);
     }
   };
 
-  /* --- build the three rows from the final result, or from what has streamed so far --- */
+  /* --- build the three answers from the final result, or from what has streamed so far --- */
   const rec = result?.recommendation;
   const ordered = rec ? rec.ordered_rating.value : live?.exam?.ordered ?? null;
   const best = rec ? rec.exam.value : live?.exam?.recommended ?? null;
-  const scenarioRaw = rec ? rec.acr_variant.value : live?.exam?.variant ?? null;
-  const scenario = scenarioRaw?.replace(/^Variant \d+:\s*/, "").replace(/^Adult\.\s*/, "");
   const contrast = rec ? rec.contrast : live?.exam?.contrast ?? null;
   const protocol = rec ? rec.protocol.value : live?.protocol ?? null;
   const phases = rec ? rec.phases.value ?? [] : live?.phases ?? null;
   const rationale = rec ? rec.rationale : live?.rationale ?? null;
+  useEffect(() => { onContrast(contrast); }, [contrast, onContrast]);
   // decided by the server: one rule for the stream and the result
   const change = rec ? rec.change_suggested : !!live?.exam?.change;
   const same = rec ? rec.ordered_same_exam : !!live?.exam?.same;
   const covers = rec ? rec.order_covers_pick : !!live?.exam?.covers;
+  const noMatch: RowData = { status: "neutral", answer: "No ACR scenario matches this indication", detail: "The exam as ordered is kept; check the choice yourself" };
+  const nine = (r: number | null | undefined) => <b className="font-bold text-ink">{r ?? "?"} of 9</b>;
 
-  const row1: { status: RowStatus; answer: ReactNode; detail?: ReactNode } = best
+  const rated = (a: AcrBrief) => <>{nine(a.rating)}{a.category ? `, ${a.category.toLowerCase()}` : ""}</>;
+  const row1: RowData = best
     ? change
-      ? { status: "warn", answer: <>Change to {best.procedure}</>, detail: <>ACR rates it <b className="font-semibold text-fg-2">{best.rating}/9</b>{ordered ? `; the order is rated ${ordered.rating}/9` : "; the order isn't rated for this scenario"}. {scenario}</> }
+      ? { status: "warn", flag: <Flag tone="warn">Change suggested</Flag>, answer: <>Change to <ExamName text={best.procedure} /></>,
+          detail: <>ACR rates it {nine(best.rating)}{ordered ? <>; the order is rated {nine(ordered.rating)}</> : "; the order isn't rated for this scenario"}</> }
       : ordered && same
-        ? { status: "ok", answer: <>Keep the order: {ordered.procedure}</>, detail: <>ACR rates it {ordered.rating}/9. {scenario}</> }
+        ? { status: "ok", answer: "Keep the order", detail: <>ACR rates it {rated(ordered)}</> }
         // the order is not exactly one rated row (several regions, added perfusion, a protocol-style name): it stays as written
-        : { status: "ok", answer: <>Keep the order as written</>,
+        : { status: "ok", answer: "Keep the order as written",
             detail: covers
-              ? <>It includes {best.procedure}, which ACR rates <b className="font-semibold text-fg-2">{best.rating}/9</b>. {scenario}</>
-              : <>ACR rates {(ordered ?? best).procedure} <b className="font-semibold text-fg-2">{(ordered ?? best).rating}/9</b>. {scenario}</> }
-    : live?.exam ? { status: "neutral", answer: "No ACR scenario matches this indication", detail: "The exam as ordered is kept; check the choice yourself." }
+              ? <>It includes <ExamName text={best.procedure} />, which ACR rates {nine(best.rating)}</>
+              : <>ACR rates <ExamName text={(ordered ?? best).procedure} /> {nine((ordered ?? best).rating)}</> }
+    : live?.exam ? noMatch
     : live ? { status: "running", answer: live.step === "model" ? "Choosing the best-rated CT…" : "Finding the ACR scenario…" }
-    : rec ? { status: "neutral", answer: "No ACR scenario matches this indication", detail: "The exam as ordered is kept; check the choice yourself." }
+    : rec ? noMatch
     : { status: "pending", answer: "Not started" };
 
   const pre = preContrast && brief.patient?.agent === "iodinated" ? preContrast : null;
   const c = contrast ? contrastAnswer(contrast) : pre ? contrastAnswer(pre) : null;
-  const row2: { status: RowStatus; answer: ReactNode; detail?: ReactNode } = c
-    ? { status: c.status, answer: c.answer, detail: contrast ? (contrast.agent === "none" ? "Kidney function and allergies don't limit a non-contrast CT." : topReason(contrast)) : <>For the exam as ordered. {topReason(pre!)}</> }
+  const row2: RowData = c
+    ? { status: c.status, flag: c.flag && (c.status === "risk" || c.status === "warn") ? <Flag tone={c.status}>{c.flag}</Flag> : undefined, answer: c.answer,
+        detail: contrast ? (contrast.agent === "none" ? "Kidney function and allergies don't limit a non-contrast CT" : reasonLine(contrast)) : reasonLine(pre!) }
     : { status: live ? "running" : "pending", answer: "Checking kidneys and allergies…" };
 
-  const row3: { status: RowStatus; answer: ReactNode; detail?: ReactNode } = protocol
-    ? { status: rec && rec.protocol.status !== "supported" ? "warn" : rec ? "ok" : "accent", answer: protocol.name,
+  const protoUnverified = !!rec && rec.protocol.status !== "supported";
+  const row3: RowData = protocol
+    ? { status: protoUnverified ? "warn" : rec ? "ok" : "accent", flag: protoUnverified ? <Flag tone="warn">Check the source</Flag> : undefined, answer: <ExamName text={protocol.name} />,
         detail: <>GE #{protocol.ge_numbers.split("/")[0]}{phases && phases.length ? <> · {phaseLine(phases, contrast?.agent ?? "iodinated")}</> : live ? " · reading the phases…" : ""}</> }
-    : { status: live ? "running" : "pending", answer: live ? "Picking the UW protocol…" : "Not chosen yet" };
+    : { status: live ? "running" : "pending", answer: live ? "Picking the UW protocol…" : rec ? "No UW protocol matched" : "Not chosen yet" };
+  const rows = [row1, row2, row3];
+
+  // the one line a reader needs first: is there anything to decide before approving?
+  const issues: string[] = [];
+  if (rec) {
+    const d = contrast && contrast.agent !== "none" ? contrast.decision : null;
+    if (d === "high_risk") issues.push("contrast is high risk");
+    if (change) issues.push("a different exam is suggested");
+    if (d === "needs_data") issues.push("contrast needs a current eGFR");
+    if (d === "precautions") issues.push("contrast needs precautions");
+    if (!best) issues.push("no ACR scenario matched");
+    if (!protocol) issues.push("no UW protocol matched");
+    else if (protoUnverified) issues.push("the protocol's source needs checking");
+  }
+  const COUNT = ["", "One thing", "Two things", "Three things", "Four things"];
+  const verdict = issues.length ? `${COUNT[issues.length] ?? `${issues.length} things`} to check: ${issues.join(", ")}` : "Nothing flagged on this order";
+
+  // high-risk contrast is the one hard stop: the approver confirms having reviewed it, and that is recorded
+  const risks = rec ? highRisk(contrast) : [];
+  const gaps = rec ? evidenceGaps(rec) : [];
+  const mustAck = risks.length + gaps.length > 0;
 
   const cited = rec ? [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null)) : [];
   const unsupported = cited.filter((f) => f.status !== "supported").length;
-  const checked = { all: cited.length, ok: cited.length - unsupported };
   const approved = brief.status === "approved" ? brief.approval : null;
+  // docked: the printed label is taller than the bar it replaces, so bring it into view when the approval lands
+  const approvedAt = approved?.at;
+  useEffect(() => { if (approvedAt) bar.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [approvedAt]);
   const secs = live ? ((Date.now() - live.started) / 1000).toFixed(0) : "0";
-  const toggle = (n: number) => setOpen((o) => (o === n ? null : n));
+  const stepAt = live ? Math.max(0, STEPS.findIndex(([k]) => k === live.step)) : -1;
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-4 py-3 sm:px-5">
+  // wide: each answer has a page it rests on; show it until the reader opens another citation
+  const defaults = useMemo<(SourceRequest | null)[]>(() => {
+    if (!rec) return [null, null, null];
+    const hit = rec.contrast.agent === "none" ? undefined : [...rec.contrast.hits].sort((a, b) => SEVERITY[a.severity] - SEVERITY[b.severity]).find((h) => h.citation_id);
+    return [
+      rec.acr_variant.citation_id ? { passageId: rec.acr_variant.citation_id, quote: rec.acr_variant.quote, status: rec.acr_variant.status } : null,
+      hit ? { passageId: hit.citation_id, quote: hit.quote, status: "supported" } : null,
+      rec.protocol.citation_id ? { passageId: rec.protocol.citation_id, quote: rec.protocol.quote, status: rec.protocol.status } : null,
+    ];
+  }, [rec]);
+  useEffect(() => { setPane(open ? defaults[open - 1] : null); }, [defaults, open]);
+  // a flagged answer opens on its own, the most serious first; a clean proposal stays closed
+  useEffect(() => {
+    if (!rec) return;
+    setOpen(row2.status === "risk" ? 2 : row1.status === "warn" ? 1 : row2.status === "warn" ? 2 : row3.status === "warn" ? 3 : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+
+  const details = (n: number): ReactNode => {
+    if (n === 1) return rec && result ? <ExamDetails result={result} /> : null;
+    if (n === 2) return contrast ? (
+      <ContrastDetails decision={contrast} orderedDiffers={rec?.contrast_ordered && rec.contrast_ordered.agent !== rec.contrast.agent
+        ? `The exam as ordered ${rec.contrast_ordered.agent === "none" ? "was non-contrast" : "used IV contrast"}; this answer is for the recommended exam.` : null} />
+    ) : pre ? <ContrastDetails decision={pre} /> : null;
+    return rec && result ? <ProtocolDetails result={result} /> : null;
+  };
+
+  const stepLabel = live ? STEPS[stepAt]?.[1] ?? "Working" : "";
+  const HEAD = "min-w-0 flex-1 basis-[18rem] text-title font-extrabold tracking-[-0.02em] [text-wrap:balance]";
+  // the bottom line first; how the proposal was made (reasoning, quote check, re-run) sits quietly beside it
+  const status = (
+    <BorderBeam size="line" theme="light" colorVariant="ocean" active={!!live} strength={0.85} borderRadius={0} className="!block shrink-0">
+    <div className="px-4 pb-3 pt-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         {live ? (
-          <span className="flex items-center gap-2 text-[12.5px] text-fg-2">
-            <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-accent/70" /><span className="relative inline-flex size-2 rounded-full bg-accent" /></span>
-            Protocoling live · <span className="num">{secs}s</span> · <span className="text-muted">{STEP[live.step] ?? "Working"}</span>
-          </span>
-        ) : rec ? (
-          unsupported ? <Badge tone="risk">{unsupported} source{unsupported > 1 ? "s" : ""} not verified</Badge> : <Badge tone="accent"><Check className="size-3" /> Every source verified</Badge>
-        ) : null}
-        {rec && !live && (
-          <button onClick={() => run(true)} className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-subtle hover:text-fg">
-            <RotateCcw className="size-3.5" aria-hidden /> Re-run live
-          </button>
-        )}
+          <p className={cx(HEAD, "flex items-center gap-2.5")} role="status">
+            <ThinkingOrb state={ORB[stepAt] ?? "working"} size={20} theme="light" color="#1b2fcb" aria-hidden className="shrink-0" />
+            <span className="min-w-0">{stepLabel}<span className="ml-2 font-medium text-mute">{secs} s</span></span>
+          </p>
+        ) : rec ? <p className={HEAD}>{verdict}</p>
+          : <p className={cx(HEAD, "text-mute")}>{error ? "The proposal could not be made" : "Waiting to start"}</p>}
+        <span className="-my-1 flex shrink-0 items-center gap-x-3">
+          {(rationale || live) && (
+            <button type="button" onClick={() => setWhy((v) => !v)} aria-expanded={why} aria-controls="proposal-reasoning"
+              className={cx("flex h-8 cursor-pointer items-center gap-1 font-semibold transition-colors hover:text-ink", why ? "text-ink" : "text-ink-2")}>
+              Reasoning<ChevronDown className={cx("size-4 transition-transform duration-200", why && "rotate-180")} aria-hidden />
+            </button>
+          )}
+          {rec && !live && (
+            <>
+              {unsupported
+                ? <span className="flex items-center gap-2 whitespace-nowrap font-semibold" title="A quote that is not on its page has not been checked by anyone yet"><Flag tone="risk">{unsupported} not found</Flag>{cited.length - unsupported} of {cited.length} quotes found on page</span>
+                : <span className="flex items-center gap-1.5 whitespace-nowrap font-semibold text-guest" title="Every quote was found word for word on the page it cites. This checks the citation, not the clinical choice: that is your review."><BadgeCheck className="size-4" aria-hidden />{cited.length} of {cited.length} quotes found on page</span>}
+              <IconButton label="Re-run live" className="-ml-2" onClick={() => run(true)}><RotateCcw className="size-4" aria-hidden /></IconButton>
+            </>
+          )}
+        </span>
       </div>
-
-      {result?.fallback_reason && !live && (
-        <p className="border-b border-warn/25 bg-warn/[0.06] px-4 py-2.5 text-[12.5px] leading-relaxed text-warn sm:px-5" role="status">
-          The model could not be reached just now, so this is the proposal saved for this order on {fmtDate(result.created_at.slice(0, 10))}.
-          The contrast decision was re-run on the current record. Use “Re-run live” to try again.
-        </p>
-      )}
-      {result && !live && (
-        <p className="border-b border-line px-4 py-2 text-[11.5px] leading-relaxed text-subtle sm:px-5">
-          {result.cached || result.fallback_reason ? "Saved proposal, made" : "Proposed live"} in <span className="num">{(result.elapsed_ms / 1000).toFixed(0)} s</span> by <span className="num">{result.model}</span>, choosing among{" "}
-          <span className="num">{result.candidates.acr.length}</span> ACR scenarios and <span className="num">{result.candidates.uw.length}</span> UW protocols found by search.
-          Contrast by fixed rules. <span className="num">{checked.ok}/{checked.all}</span> quotes found on their cited page.
-        </p>
-      )}
-
-      <Row n={1} question="Right exam?" source="ACR Appropriateness Criteria" {...row1} fresh={!!live?.exam} open={open === 1} onToggle={() => toggle(1)}>
-        {rec && result && <ExamDetails result={result} />}
-      </Row>
-      <Row n={2} question="Contrast?" source="ACR Manual on Contrast Media" {...row2} open={open === 2} onToggle={() => toggle(2)}>
-        {contrast ? (
-          <ContrastDetails decision={contrast} orderedDiffers={rec?.contrast_ordered && rec.contrast_ordered.agent !== rec.contrast.agent
-            ? `The exam as ordered ${rec.contrast_ordered.agent === "none" ? "was non-contrast" : "used IV contrast"}; this answer is for the recommended exam.` : null} />
-        ) : pre ? <ContrastDetails decision={pre} /> : undefined}
-      </Row>
-      <Row n={3} question="Which protocol?" source="UW/GE CT Protocols v11" {...row3} fresh={!!live?.protocol} open={open === 3} onToggle={() => toggle(3)}>
-        {rec && result && <ProtocolDetails result={result} />}
-      </Row>
-
-      <div className="border-t border-line px-4 py-4 sm:px-5">
-        {rationale && (
-          <div className="mb-4">
-            <p className={cx("text-[13.5px] leading-relaxed text-fg-2", !why && !live && "line-clamp-3")}>
-              <span className="mr-1.5 font-medium text-fg">Why:</span>{rationale}{live && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse bg-accent/70" />}
+      {why && (rationale || live) && (
+        <div id="proposal-reasoning" className="fade mt-2.5 max-w-[80ch]">
+          {rationale
+            ? <p className="text-ink-2">{rationale}{live && <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse bg-guest" />}</p>
+            : <p className="text-mute">The explanation appears here as it is written.</p>}
+          {result && !live && (
+            <p className="mt-1.5 text-meta text-mute">
+              {result.cached || result.fallback_reason ? "Saved proposal" : "Proposed live"} in {(result.elapsed_ms / 1000).toFixed(0)} s, choosing among {result.candidates.acr.length} ACR
+              scenarios and {result.candidates.uw.length} UW protocols.
             </p>
-            {!live && <button onClick={() => setWhy((v) => !v)} className="mt-1 cursor-pointer text-[12px] text-subtle hover:text-fg">{why ? "Less" : "More"}</button>}
-          </div>
-        )}
-        {live && !rationale && <p className="text-[13px] text-muted">The explanation will appear here as it is written.</p>}
-        {rec && !live && (approved ? (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ok/30 bg-ok/[0.06] px-4 py-3">
-            <CircleCheck className="size-5 text-ok" aria-hidden />
-            <div className="min-w-0 flex-1 text-[13px]">
-              <div className="font-medium">Approved: {approved.exam}</div>
-              <div className="text-muted">{approved.fhir.ok ? <>Written to FHIR as <span className="num text-fg-2">{approved.fhir.service_request}</span></> : <span title={approved.fhir.error}>Saved in ProtocolIQ. The FHIR server did not accept the write, so the order there is unchanged.</span>}</div>
-            </div>
-            <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={async () => {
+          )}
+        </div>
+      )}
+    </div>
+    </BorderBeam>
+  );
+
+  const fallback = result?.fallback_reason && !live && (
+    <p className="flex shrink-0 items-start gap-2.5 border-t border-rule bg-panel px-4 py-2 sm:px-5" role="status">
+      <Flag tone="warn" className="mt-0.5">Saved proposal</Flag>
+      <span>The model could not be reached, so this is the proposal saved on {fmtDate(result.created_at.slice(0, 10))}. Contrast was re-checked on the current record.</span>
+    </p>
+  );
+
+  const actions = (
+    <div ref={bar} className={cx("-mt-px shrink-0 border-t-2 border-ink bg-sheet px-4 py-3 sm:px-5", (wide || !approved) && "sticky bottom-0 z-10")}>
+      {error && (
+        <div className="mb-2.5 flex flex-wrap items-center gap-3 font-medium text-ink" role="alert"><Flag tone="risk">Error</Flag>
+          {error}
+          {!rec && <Button size="sm" onClick={() => run(false)}>Try again</Button>}
+        </div>
+      )}
+      {approved ? (
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+          <ProtocolLabel brief={brief} approval={approved} />
+          <div className="flex flex-[1_1_240px] items-center justify-between gap-6">
+            {onNext ? <Button variant="primary" size="lg" onClick={onNext} icon={<ArrowRight className="size-4" />}>Next order</Button> : <span />}
+            <Button variant="ghost" size="sm" icon={<Undo2 className="size-3.5" />} onClick={async () => {
               setError(null);
               try { await api.unapprove(id); onBriefChange({ ...brief, status: "pending", approval: null }); }
               catch (e) { setError(`Could not undo the approval: ${(e as Error).message}`); }
-            }}>Undo</Button>
+            }}>Undo approval</Button>
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Button variant="primary" loading={approving} onClick={() => approve({ exam: rec.change_suggested && rec.exam.value ? rec.exam.value.procedure : brief.order.text, protocolId: rec.protocol.value?.id ?? null, note: "" })} icon={<Check className="size-4" />}>
-              Approve protocol
+        </div>
+      ) : (
+        <>
+          {mustAck && <div className="mb-2.5"><ReviewAck risks={risks} gaps={gaps} checked={ack} onChange={(v) => { setAck(v); setError(null); }} /></div>}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+            <Button variant="primary" size="lg" loading={approving} disabled={!rec || !!live || (mustAck && !ack)}
+              title={mustAck && !ack ? "Tick the review box first" : undefined}
+              onClick={() => rec && approve({ exam: change && best ? best.procedure : brief.order.text, protocolId: rec.protocol.value?.id ?? null, note: "", ack })} icon={<Check className="size-4" strokeWidth={3} />}>
+              {change ? "Approve with exam change" : "Approve protocol"}
             </Button>
-            <Button variant="outline" onClick={() => setEditOpen(true)} icon={<Pencil className="size-3.5" />}>Edit</Button>
-            <span className="text-[12px] text-subtle">Updates the order in FHIR.</span>
+            <Button size="lg" disabled={!rec || !!live} onClick={() => setEditOpen(true)} icon={<Pencil className="size-3.5" />}>Edit</Button>
+            <span className="ml-auto hidden text-right text-meta text-mute sm:block">
+              {rec && change && best
+                ? <>Approving changes the order to <ExamName text={best.procedure} />. Edit to keep it as written.</>
+                : "Decision support. Approving writes the protocol to the order in FHIR."}
+            </span>
           </div>
-        ))}
-        {error && (
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-risk">
-            {error}
-            <Button size="sm" variant="outline" onClick={() => run(false)}>Try again</Button>
-          </div>
-        )}
-      </div>
+        </>
+      )}
+    </div>
+  );
 
-      {result && <EditSheet open={editOpen} onClose={() => setEditOpen(false)} brief={brief} result={result} onApprove={approve} busy={approving} />}
+  // choosing an answer opens its evidence under that row; on a short screen, bring enough of it into view to read
+  const toggle = (n: number) => {
+    const next = open === n ? null : n;
+    setOpen(next);
+    if (next == null) return;
+    requestAnimationFrame(() => {
+      const scroller = root.current?.parentElement, region = document.getElementById("answer-evidence");
+      if (!scroller || !region) return;
+      const s = scroller.getBoundingClientRect(), r = region.getBoundingClientRect();
+      const showing = s.bottom - (bar.current?.offsetHeight ?? 0) - r.top;
+      if (showing < 240) scroller.scrollBy({ top: Math.min(240 - showing, r.top - s.top), behavior: "smooth" });
+    });
+  };
+  const body = open ? details(open) : null;
+  const list = (
+    <div className="flex-1 border-t-2 border-ink">
+      {rows.map((row, i) => (
+        <AnswerRow key={i} n={i + 1} row={row} wide={wide} open={open === i + 1 && body != null} onToggle={details(i + 1) != null ? () => toggle(i + 1) : null}>
+          <div id="answer-evidence" role="region" aria-label={`Evidence: ${QUESTIONS[i].q}`}
+            className={cx("fade border-b border-rule", wide ? "grid grid-cols-[minmax(0,1fr)_minmax(0,0.86fr)]" : "px-4 py-3.5 sm:px-5")}>
+            {wide ? (
+              <>
+                <div className="min-w-0 px-5 py-4">{body}</div>
+                <aside aria-label="Cited page" className="min-w-0 border-l border-rule bg-sunk">
+                  <div className="sticky top-0 px-5 py-4">
+                    {pane ? <SourceView req={pane} passage={pane.passageId ? passages[pane.passageId] : undefined} /> : <p className="text-mute">Choose a citation to see its page here.</p>}
+                  </div>
+                </aside>
+              </>
+            ) : body}
+          </div>
+        </AnswerRow>
+      ))}
+    </div>
+  );
+
+  return (
+    <div ref={root} className="flex min-h-full flex-col">
+      {status}
+      {fallback}
+      {wide ? <SourceContext.Provider value={setPane}>{list}</SourceContext.Provider> : list}
+      {actions}
+      {result && <EditSheet open={editOpen} onClose={() => setEditOpen(false)} brief={brief} result={result} onApprove={approve} busy={approving} refused={refused} />}
     </div>
   );
 }

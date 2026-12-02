@@ -18,7 +18,7 @@ import hashlib
 import ipaddress
 import os
 import socket
-from typing import Iterator
+from collections.abc import Iterator
 from urllib.parse import urlsplit
 
 import httpx
@@ -27,7 +27,13 @@ from fastapi.concurrency import run_in_threadpool
 
 from protocoliq import config
 from protocoliq.engine.contrast_rules import (
-    contrast_agent_for, evaluate_contrast, exam_kind, exam_regions, is_ct, normalize_exam, order_covers,
+    contrast_agent_for,
+    evaluate_contrast,
+    exam_kind,
+    exam_regions,
+    is_ct,
+    normalize_exam,
+    order_covers,
 )
 from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC, build_patient_summary, order_from_fhir
 from protocoliq.kb.acr import AcrProcedure, AcrVariant
@@ -173,9 +179,9 @@ def quick_assessment(order: ImagingOrder, patient: PatientSummary) -> dict:
         top = ordered.rating if ordered and ordered.rating is not None else None
         if rated and max(rated) >= 7 and (min(rated) <= 6 or top is None):
             spread = (min(rated), max(rated))
-    contrast = evaluate_contrast(patient, contrast_agent_for(order.text))
+    contrast = evaluate_contrast(patient, contrast_agent_for(order.text), priority=order.priority)
     # the better-rated exam may need IV contrast when the order did not: check the patient against that too
-    contrast_best = evaluate_contrast(patient, contrast_agent_for(best.procedure)) if best and not spread else None
+    contrast_best = evaluate_contrast(patient, contrast_agent_for(best.procedure), priority=order.priority) if best and not spread else None
     return {"variant": variant, "ordered": ordered, "best": best, "contrast": contrast, "contrast_best": contrast_best, "spread": spread}
 
 
@@ -262,7 +268,12 @@ def _cards(body: dict, base_url: str) -> list[dict]:
             note = {"high_risk": "which is high risk for this patient", "precautions": "which needs precautions for this patient",
                     "needs_data": "which needs a current eGFR first"}[cb.decision]
             indicator = "critical" if cb.decision == "high_risk" else "warning"
-            summary_line = f"{summary_line} It uses IV contrast, {note}."
+            if cb.decision == "high_risk":  # do not say "consider" about an exam that is high risk for this patient
+                base = f"ACR rates this {ordered.rating}/9" if ordered and ordered.rating is not None else "Not rated for this scenario"
+                summary_line = (f"{base}. {best.procedure} is rated {best.rating}/9 but uses IV contrast, "
+                                "which is high risk for this patient.")
+            else:
+                summary_line = f"{summary_line} It uses IV contrast, {note}."
             lines.append(f"**If changed to {best.procedure} (ACR Manual on Contrast Media):**")
             lines += [f"- {h.message}" + (f" _({h.source})_" if h.source else "") for h in cb.hits if h.severity != "info"]
         lines.append("Open ProtocolIQ for the UW/GE protocol, scan phases and settings, each with its source.")
@@ -283,6 +294,9 @@ def _cards(body: dict, base_url: str) -> list[dict]:
             card["suggestions"] = [{
                 "label": f"Change to {best.procedure}",
                 "uuid": hashlib.sha1(f"{oid}|sugg".encode()).hexdigest(),
+                # CDS Hooks 2.0: the change stays available, but it is not the recommended action when the
+                # better-rated exam needs contrast that is high risk for this patient
+                "isRecommended": not (cb is not None and contrast.decision == "not_needed" and cb.decision == "high_risk"),
                 "actions": [{"type": "update", "description": f"Change order to {best.procedure}", "resource": updated}],
             }]
             card["selectionBehavior"] = "at-most-one"

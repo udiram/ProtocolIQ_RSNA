@@ -284,7 +284,7 @@ function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName:
         <span className="mx-1 h-5 w-px bg-white/10" />
         {isCT && CT_PRESETS.map((p) => (
           <button key={p.key} onClick={() => setWin({ c: p.c, w: p.w })} title={`${p.label} (W ${p.w} / L ${p.c}) · key ${p.key}`}
-            className={cx("h-8 cursor-pointer rounded-lg px-2 text-[12px] transition-colors", win?.c === p.c && win?.w === p.w ? "bg-accent/20 text-accent" : "text-white/60 hover:bg-white/8 hover:text-white")}>
+            className={cx("h-8 cursor-pointer rounded-lg px-2 text-[12px] transition-colors", win?.c === p.c && win?.w === p.w ? "bg-white text-black" : "text-white/60 hover:bg-white/8 hover:text-white")}>
             {p.label}
           </button>
         ))}
@@ -306,18 +306,18 @@ function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName:
               <button onClick={() => retry(index)} onPointerDown={(e) => e.stopPropagation()} className="mt-2 block w-full cursor-pointer rounded-lg bg-white/10 px-3 py-1.5 text-white hover:bg-white/15">Try again</button>
             </div>
           </div>
-        ) : <div className="absolute inset-0 grid place-items-center"><Loader2 className="size-6 animate-spin text-white/50" /></div>)}
+        ) : <div className="absolute inset-0 grid place-items-center"><Loader2 className="size-6 animate-spin text-white/70" /></div>)}
         {/* corner overlays */}
-        <div className="num pointer-events-none absolute left-3 top-2.5 text-[11.5px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
+        <div className="pointer-events-none absolute left-3 top-2.5 text-[12px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
           <div>{patientName}</div><div className="text-white/60">{study.date} · {study.description ?? meta.study_description ?? ""}</div>
         </div>
-        <div className="num pointer-events-none absolute right-8 top-2.5 text-right text-[11.5px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
+        <div className="pointer-events-none absolute right-8 top-2.5 text-right text-[12px] leading-relaxed text-white/85 [text-shadow:0_1px_2px_#000]">
           <div>{meta.modality} · {meta.description ?? "Series"}</div><div className="text-white/60">{meta.document ? "Page" : "Im"} {index + 1} / {n}</div>
         </div>
-        <div className="num pointer-events-none absolute bottom-2.5 left-3 text-[11.5px] text-white/80 [text-shadow:0_1px_2px_#000]">
+        <div className="pointer-events-none absolute bottom-2.5 left-3 text-[12px] text-white/80 [text-shadow:0_1px_2px_#000]">
           {isGray && win ? `W ${Math.round(win.w)}  L ${Math.round(win.c)}` : `B ${bc.b.toFixed(2)}  C ${bc.c.toFixed(2)}`}{invert ? " · inv" : ""}
         </div>
-        <div className="num pointer-events-none absolute bottom-2.5 right-8 text-right text-[11.5px] text-white/80 [text-shadow:0_1px_2px_#000]">
+        <div className="pointer-events-none absolute bottom-2.5 right-8 text-right text-[12px] text-white/80 [text-shadow:0_1px_2px_#000]">
           {Math.round(zoom * 100)}%{meta.slice_thickness ? ` · ${meta.slice_thickness} mm` : ""}
         </div>
         {/* slice bar */}
@@ -332,11 +332,11 @@ function Viewport({ meta, patientName, study }: { meta: SeriesMeta; patientName:
               el.onpointerup = () => { el.onpointermove = null; };
             }}>
             <div className="absolute inset-x-0 rounded-full bg-white/15" style={{ top: 0, height: `${(loadedCount / n) * 100}%` }} aria-hidden />
-            <div className="absolute inset-x-[-2px] h-3 rounded-full bg-accent shadow" style={{ top: `calc(${(index / Math.max(1, n - 1)) * 100}% - 6px)` }} />
+            <div className="absolute inset-x-[-2px] h-3 rounded-full bg-white shadow" style={{ top: `calc(${(index / Math.max(1, n - 1)) * 100}% - 6px)` }} />
           </div>
         )}
       </div>
-      <div className="shrink-0 border-t border-white/8 bg-[#0b0b0d] px-3 py-1.5 text-[11px] text-white/40">
+      <div className="shrink-0 border-t border-white/8 bg-[#0b0b0d] px-3 py-1.5 text-[12px] text-white/65">
         Wheel or ↑↓ to scroll · drag to {tool === "wl" ? "window/level" : tool} · right-drag pans · ⌘/Ctrl+wheel zooms{isCT ? " · 1–6 presets" : ""} · Space cine · R reset
       </div>
     </div>
@@ -394,17 +394,17 @@ export function ImageViewer({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label="Image viewer">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-white/8 bg-[#0b0b0d] px-3">
-        <Layers className="size-4 text-white/50" aria-hidden />
+        <Layers className="size-4 text-white/70" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium">{patientName} · {study.description ?? study.modalities.join("/")}</div>
-          <div className="num text-[11px] text-white/45">{study.date} · {study.modalities.join(", ")} · {study.series.length} series</div>
+          <div className="text-[12px] text-white/65">{study.date} · {study.modalities.join(", ")} · {study.series.length} series</div>
         </div>
         <select value={studyUid} onChange={(e) => { const s = index.studies.find((x) => x.uid === e.target.value)!; setStudyUid(s.uid); setSeriesUid(s.series.find((x) => x.image)?.uid ?? s.series[0].uid); }}
           aria-label="Study" className="hidden h-8 max-w-[260px] cursor-pointer rounded-lg border border-white/10 bg-white/5 px-2 text-[12px] md:block">
           {index.studies.map((s) => <option key={s.uid} value={s.uid} className="bg-[#111]">{s.date} · {s.description ?? s.modalities.join("/")}</option>)}
         </select>
         <button onClick={() => setShowReport((v) => !v)} aria-pressed={showReport} className={cx("flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[12.5px]", showReport ? "bg-white/12" : "text-white/60 hover:bg-white/8")}>
-          <FileText className="size-4" /> Report{reports.length ? <span className="num text-white/50">{reports.length}</span> : null}
+          <FileText className="size-4" /> Report{reports.length ? <span className="text-white/70">{reports.length}</span> : null}
         </button>
         <button onClick={toggleFull} title="Full screen" className="hidden size-8 cursor-pointer place-items-center rounded-lg text-white/60 hover:bg-white/8 sm:grid">{full ? <Minimize className="size-4" /> : <Maximize className="size-4" />}</button>
         <button onClick={onClose} aria-label="Close viewer (Esc)" className="grid size-8 cursor-pointer place-items-center rounded-lg text-white/70 hover:bg-white/10"><X className="size-4.5" /></button>
@@ -415,39 +415,39 @@ export function ImageViewer({
         <nav aria-label="Series" className="scroll-thin order-2 flex shrink-0 gap-2 overflow-x-auto border-t border-white/8 bg-[#0b0b0d] p-2 md:order-1 md:w-[132px] md:flex-col md:overflow-y-auto md:border-r md:border-t-0">
           {images.map((s) => (
             <button key={s.uid} onClick={() => setSeriesUid(s.uid)} aria-current={s.uid === seriesUid ? "true" : undefined}
-              className={cx("w-24 shrink-0 cursor-pointer rounded-lg p-1 text-left transition-colors md:w-full", s.uid === seriesUid ? "bg-accent/15 ring-1 ring-accent/50" : "hover:bg-white/5")}>
+              className={cx("w-24 shrink-0 cursor-pointer rounded-lg p-1 text-left transition-colors md:w-full", s.uid === seriesUid ? "bg-white/10 ring-2 ring-white" : "hover:bg-white/5")}>
               <img src={`/api/imaging/thumb/${study.uid}/${s.uid}`} alt="" loading="lazy" className="aspect-square w-full rounded-md bg-[#111] object-cover" />
-              <div className="mt-1 truncate text-[11px] text-white/80">{s.description ?? s.modality}</div>
-              <div className="num text-[10.5px] text-white/40">{s.modality} · {s.count}</div>
+              <div className="mt-1 truncate text-[12px] text-white/80">{s.description ?? s.modality}</div>
+              <div className="text-[12px] text-white/65">{s.modality} · {s.count}</div>
             </button>
           ))}
         </nav>
 
         {/* viewport */}
         <div className="order-1 min-h-0 min-w-0 flex-1 md:order-2">
-          {err ? <div className="grid h-full place-items-center p-6 text-[14px] text-risk">{err}</div>
+          {err ? <div className="grid h-full place-items-center p-6 text-[14px] text-[#ff8a8a]">{err}</div>
             : meta ? <Viewport key={meta.series} meta={meta} patientName={patientName} study={study} />
-            : <div className="grid h-full place-items-center"><Loader2 className="size-6 animate-spin text-white/50" /></div>}
+            : <div className="grid h-full place-items-center"><Loader2 className="size-6 animate-spin text-white/70" /></div>}
         </div>
 
         {/* report */}
         {showReport && (
           <aside className="scroll-thin order-3 max-h-[45vh] shrink-0 overflow-y-auto border-t border-white/8 bg-[#0e0e11] p-4 md:max-h-none md:w-[340px] md:border-l md:border-t-0">
-            <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-white/45">Report for this study</div>
+            <div className="text-[12px] font-medium uppercase tracking-[0.08em] text-white/65">Report for this study</div>
             {reports.length ? reports.map((r) => (
               <article key={r.id} className="mt-3 rounded-xl border border-white/8 bg-white/[0.03] p-3.5">
                 <div className="text-[13px] font-medium">{r.title}</div>
-                <div className="num text-[11px] text-white/45">{r.date} · {r.category} · DiagnosticReport/{r.id}</div>
+                <div className="text-[12px] text-white/65">{r.date} · {r.category} · DiagnosticReport/{r.id}</div>
                 <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-white/85">{r.text}</p>
               </article>
-            )) : <p className="mt-2 text-[13px] text-white/55">No report on file for this study date.</p>}
+            )) : <p className="mt-2 text-[13px] text-white/70">No report on file for this study date.</p>}
             {index.reports.filter((r) => !reports.some((x) => x.id === r.id)).length > 0 && (
               <details className="mt-5">
-                <summary className="cursor-pointer text-[12px] text-white/55 hover:text-white">Other reports for this patient ({index.reports.filter((r) => !reports.some((x) => x.id === r.id)).length})</summary>
+                <summary className="cursor-pointer text-[12px] text-white/70 hover:text-white">Other reports for this patient ({index.reports.filter((r) => !reports.some((x) => x.id === r.id)).length})</summary>
                 {index.reports.filter((r) => !reports.some((x) => x.id === r.id)).map((r) => (
                   <article key={r.id} className="mt-3 rounded-xl border border-white/8 p-3">
                     <div className="text-[12.5px] font-medium">{r.title}</div>
-                    <div className="num text-[11px] text-white/45">{r.date} · {r.category}</div>
+                    <div className="text-[12px] text-white/65">{r.date} · {r.category}</div>
                     <p className="mt-1.5 line-clamp-6 whitespace-pre-wrap text-[12.5px] text-white/75">{r.text}</p>
                   </article>
                 ))}

@@ -66,6 +66,16 @@ ANCHORS: dict[str, tuple[int, str, str, str]] = {
         "Patients with shellfish or povidone-iodine",
         "neither is a significant risk factor)",
     ),
+    "emergent_defer_egfr": (
+        46, "CI-AKI: Renal Function Screening",
+        "In the emergency department setting it may be reasonable to defer eGFR screening",
+        "risk factors for acute AKI or CKD",
+    ),
+    "life_threatening": (
+        48, "CI-AKI: Patients at Increased Risk",
+        "administration of ICM for a life-threatening diagnosis should not be withheld",
+        "based on renal function alone",
+    ),
     "not_premedicate_other_allergies": (
         12, "Indications for Premedication",
         "Routine premedication or avoidance of contrast medium for other indications",

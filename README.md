@@ -1,99 +1,281 @@
-# ProtocolIQ — CT protocoling inside the EHR
+<div align="center">
+
+# ProtocolIQ
+
+**Guideline-grounded CT protocoling, from clinical order to technologist-ready scanner setup — inside the EHR.**
 
 RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 
-Before a CT is scanned, a radiologist settles three things for every order: is this the right exam for the indication, is IV contrast safe for this patient, and which scanner protocol to run. It is done by hand, one order at a time, from guidelines and a protocol manual hundreds of pages long. ProtocolIQ is a plugin that drafts all three as the order arrives, shows the source behind every choice, and leaves the decision with the radiologist.
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![FHIR R5](https://img.shields.io/badge/HL7%20FHIR-R5-E44D26)
+![CDS Hooks 2.0](https://img.shields.io/badge/CDS%20Hooks-2.0-1b2fcb)
+![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
+![Eval 20/20](https://img.shields.io/badge/answer--key%20eval-20%2F20-136c3c)
+
+[Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
+
+![ProtocolIQ proposing a protocol for a high-risk contrast order, with the cited ACR Contrast Manual page beside the rule that fired](docs/screenshots/high-risk.png)
+
+</div>
+
+---
+
+## The problem
+
+Before any CT is scanned, a radiologist settles three things for every order:
+
+1. **Is this the right exam** for the indication?
+2. **Is IV contrast safe** for this patient, given their kidneys, allergies and medications?
+3. **Which scanner protocol** should run, with what settings?
+
+Today that is done by hand, one order at a time, from appropriateness guidelines, the chart, and a protocol manual of
+more than a thousand pages, usually in the middle of a reading list.
+
+## What ProtocolIQ does
+
+ProtocolIQ is a **plugin that sits inside the EHR**. As each CT order arrives it drafts all three answers, shows the
+source page behind every value, and leaves the decision with the radiologist. Each question is answered from its own
+source, in its own way:
+
+| Question | Source | How it is decided |
+|---|---|---|
+| **Right exam?** | ACR Appropriateness Criteria rating tables (210 adult topics, ~900 scenarios with a CT option) | BM25 retrieval, then a language model picks the scenario and the best-rated **CT** exam and quotes the rating row |
+| **Contrast safe?** | ACR Manual on Contrast Media (2026) | **Fixed rules, no model**: eGFR bands, AKI, dialysis, metformin, prior reactions, and the order's priority. Each rule quotes its manual page |
+| **Which protocol?** | UW/GE CT Protocols, Revolution Apex Elite v11 | The model picks the UW protocol (including the size variant); a second pass turns its pages into a **scanner-console program** with every value tied to its page |
+
+Every quote and value is checked against the page it cites. Anything that cannot be found there is flagged in the UI.
+The radiologist approves or edits, and the approval is written back to the order in FHIR.
+
+### Who gets what
 
 | Who | Where | What they get |
 |---|---|---|
-| **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, the better-rated CT if there is one, and any contrast risk on the record |
-| **Radiologist** | The protocoling queue and the docked plugin | The exam, the contrast decision and the UW protocol in about ten seconds, each expandable to its evidence; approve or edit |
-| **CT technologist** | The scanner setup tab and the protocol library | The approved protocol in the order the console asks for it, every value linked to its manual page |
+| **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, a better-rated CT if there is one (one-click change), and any contrast risk on the record |
+| **Radiologist** | The protocoling worklist, with ProtocolIQ docked beside it | Exam, contrast decision and protocol in about ten seconds, each with its evidence; approve or edit, then `J` / `K` to the next order |
+| **CT technologist** | The *Scanner setup* tab and the protocol library | The approved protocol in the order the console asks for it, every value linked to its manual page |
 
-The app's **Overview** page (`#/about`) says the same with live numbers and links into each workflow.
+## A tour of the demo
 
-It answers three questions, each from its own source:
+The web app is a demo EHR, **Cedar EHR**, with ProtocolIQ docked inside it as a guest. Patient data comes live from the
+SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 
-| Question | Source | How |
-|---|---|---|
-| **1. Right exam for this indication?** | ACR Appropriateness Criteria rating tables (210 adult topics, about 900 scenarios with a CT option) | BM25 retrieval, then Claude picks the scenario and the best-rated **CT** exam and quotes the rating row |
-| **2. Contrast, given kidneys and allergies?** | ACR Manual on Contrast Media (2026) | **Fixed rules, no AI**: eGFR bands, AKI, dialysis, metformin, prior reactions. Each rule quotes the manual's page |
-| **3. Which protocol, with what settings?** | UW/GE CT Protocols, Revolution Apex Elite v11 | Claude picks the UW protocol; a second pass turns its pages into a **scanner-console program** (scout, series/groups, timing, kV/mA, coverage speed, recons, reformats) with every value tied to its page |
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/worklist.png" alt="Protocoling worklist sorted by urgency, with contrast flags on every order"></td>
+<td width="50%"><img src="docs/screenshots/scanner.png" alt="Scanner setup: the UW protocol laid out step by step like a CT console, each value linked to its manual page"></td>
+</tr>
+<tr>
+<td><b>Protocoling worklist.</b> Every CT order awaiting a protocol, most urgent first, with the contrast check already run on each record. Filter to STAT, high risk, or needs attention.</td>
+<td><b>Scanner setup.</b> The chosen protocol as a guided console walkthrough: scout, series, timing, kV/mA, recons and reformats, each value cited to its page.</td>
+</tr>
+</table>
 
-Every quote and value is checked against its source page; anything not found is flagged in the UI. The radiologist approves, and the approval is written back to FHIR.
+- **Order entry with CDS Hooks.** Typing a CT order calls ProtocolIQ's `order-select` service and shows its card.
+  *Sign order* writes a `ServiceRequest` to FHIR and opens the plugin.
+- **Live proposal.** Exam → contrast → protocol → phases stream in; one line up top says whether anything needs a
+  decision, and the evidence opens beside each answer with the real PDF page highlighted.
+- **Patient chart.** Banner (allergies, eGFR, metformin, dialysis, AKI), summary, eGFR/creatinine trends, imaging and orders.
+- **DICOM viewer.** SIIM DICOMweb studies with real-unit window/level, CT presets, cine and the matched report
+  (including PDF reports stored inside DICOM objects).
+- **Ask ProtocolIQ** per patient, and a **protocol library** chat across all UW protocols. Answers cite the FHIR record
+  and the three sources sentence by sentence; every number opens the exact passage.
+- **Overview page** (`#/about`) with live corpus counts and the latest eval result.
 
-## The demo
+The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering every
+contrast pathway: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale
+labs, and non-contrast. [`protocoliq/fhir/seed.py`](protocoliq/fhir/seed.py) adds those records to existing synthetic
+patients on start, since the hackathon server wipes uploads nightly.
 
-The web app is a demo EHR ("Cedar EHR") with ProtocolIQ docked as a plugin:
+## How it works
 
-- **Patient chart**: banner (allergies, eGFR, metformin, dialysis, AKI), Summary, Results (eGFR / creatinine trends), Imaging (SIIM DICOMweb thumbnails), Orders. Data comes live from the SIIM hackathon FHIR R5 server.
-- **Order entry**: as you type a CT order, the EHR calls ProtocolIQ's **CDS Hooks** `order-select` service and shows its card (rating, better exam with a one-click change, contrast warning). **Sign order** writes a `ServiceRequest` to FHIR and opens the plugin.
-- **Plugin**: live streaming recommendation (exam → contrast → protocol → phases → rationale), evidence drawer with the real PDF page highlighted, and a **Scanner setup** tab that walks the technologist through the console step by step.
-- **Protocoling queue**: every CT order awaiting a radiologist's protocol, most urgent first, with the contrast check already run on each record (filter to STAT, contrast high risk, or precautions / labs needed).
-- **Image viewer**: SIIM DICOMweb studies with real-unit window/level, CT presets, cine, and the matched report. Reports stored as PDFs inside DICOM objects open as pages.
-- **Ask ProtocolIQ** (per patient) and the **Protocol library** chat: answers cite the FHIR record and the three sources sentence by sentence; every number opens the exact passage.
+```mermaid
+flowchart LR
+    order["CT order<br/>(FHIR ServiceRequest)"] --> summary["Patient summary<br/>labs · allergies · meds"]
+    order --> retrieve["BM25 retrieval<br/>ACR scenarios + UW protocols"]
+    summary --> rules["Contrast rules<br/>ACR Contrast Manual<br/><i>fixed rules, no model</i>"]
+    retrieve --> model["Language model<br/>pick scenario, exam, protocol<br/>quote each source"]
+    summary --> model
+    model --> program["Scanner program<br/>protocol pages → console steps"]
+    rules --> check{"Every quote found<br/>on its cited page?"}
+    model --> check
+    program --> check
+    check --> panel["Proposal in the EHR<br/>flags + evidence"]
+    panel --> rad(["Radiologist approves / edits"])
+    rad --> fhir["Written back to FHIR"]
+```
 
-20 demo orders cover head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, with contrast pathways for OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale labs, and non-contrast. `protocoliq/fhir/seed.py` adds the allergy, AKI, dialysis and borderline-eGFR records to existing synthetic patients (the server wipes uploads nightly, so the app re-seeds on start).
+Design choices that make the output checkable:
 
-## WintEHR / any EHR
+- **Rules decide contrast, not the model.** The contrast answer comes from fixed rules alone, and the panel says which
+  answers came from rules and which from the model. The rules follow the manual's emergency guidance too: a STAT order
+  is not held for a missing or old eGFR, and poor kidney function alone does not withhold contrast for a life-threatening
+  diagnosis (ACR Contrast Manual pp. 46 and 48).
+- **High risk needs an explicit sign-off.** Approving a protocol with high-risk contrast requires the radiologist to
+  acknowledge the risk. The acknowledgment is written to the FHIR `ServiceRequest` note, with a `Provenance` naming the
+  radiologist as verifier and ProtocolIQ as assembler.
+- **Quotes are verified.** [`engine/validate.py`](protocoliq/engine/validate.py) checks each cited passage against the
+  source page text; unsupported fields are flagged rather than hidden.
+- **Small, inspectable retrieval.** BM25 over the ACR scenarios and UW protocols, no vector database.
+- **Degrades gracefully.** If the SIIM server or the model is unavailable, the app reads a saved snapshot and says so in
+  the header ("snapshot") or on the proposal ("saved"); contrast is always re-checked by the rules.
 
-ProtocolIQ is a standard CDS Hooks 2.0 service:
+### Standards it speaks
 
-- Discovery: `GET /cds-services` (`protocoliq-order-select`, `protocoliq-order-sign`, with prefetch for patient, conditions, allergies, medications and kidney labs)
-- In WintEHR: register an external CDS Hooks service with the app's base URL. Cards link back to the full protocol in ProtocolIQ.
+ProtocolIQ is a standard **CDS Hooks 2.0** service, so any EHR that speaks the spec (for example WintEHR or the public
+CDS Hooks sandbox) can call it:
 
-The service answers CORS preflights, so browser-based clients such as the public CDS Hooks sandbox can call it. The hook answers in about 0.2 s from the rating tables and contrast rules only; the language model runs in the plugin. When the better-rated exam needs IV contrast and the order did not, the card checks the patient against that exam too and says so (for example AKI or eGFR < 30). The hook only calls back to public FHIR servers, never private addresses.
+- Discovery at `GET /cds-services`: `protocoliq-order-select` and `protocoliq-order-sign`, with prefetch for patient,
+  conditions, allergies, medications and kidney labs.
+- The hook answers in about 0.2 s from the rating tables and contrast rules alone; the language model runs only in the
+  plugin. When a better-rated exam needs contrast the order did not, the card checks the patient against that exam too.
+- CORS preflights are answered for browser clients, and the hook only calls back to public FHIR servers.
+
+It reads **FHIR R5** (patients, labs, allergies, medications, conditions), writes orders and approvals back as
+`ServiceRequest` (with `Provenance`), and reads studies, series and pixel data over **DICOMweb**.
 
 ## Does it pick the right protocol?
 
-`eval/run_eval.py` runs the 20-case worklist (`protocoliq/worklist_20.json`: real exam names and reason-for-exam wording, synthetic patients) live against its answer key. Latest run (Dec 1, 2026): **20 / 20** expected UW protocols, including the size version (Dual Energy under 250 lbs vs Over 250 lbs), each with a verified citation, all 20 matched to an ACR scenario, median 12 seconds per order. Separately, all 40 demo orders were run on the deployed site: every one completed, in about 10 seconds each.
+[`eval/run_eval.py`](eval/run_eval.py) runs the 20-case worklist
+([`protocoliq/worklist_20.json`](protocoliq/worklist_20.json): real exam names and reason-for-exam wording, synthetic
+patients) live against its answer key.
+
+| Metric | Result (Dec 1, 2026) |
+|---|---|
+| Expected UW protocol chosen, including size variant (e.g. Dual Energy under / over 250 lbs) | **20 / 20** |
+| Protocol citation verified on its page | 20 / 20 |
+| Matched to an ACR scenario | 20 / 20 |
+| Median time per order | ~12 s |
+
+Separately, all 40 demo orders were run on the deployed site: every one completed, in about 10 seconds each. Full
+per-case results are in [`eval/results.json`](eval/results.json).
 
 ```bash
 uv run python -m eval.run_eval
 ```
 
-## Run it
+## Quick start
+
+**Prerequisites:** Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 22+, and the source documents (see
+[Source documents](#source-documents-and-limits)).
 
 ```bash
 uv sync
-cp .env.example .env              # SIIM_API_KEY, ANTHROPIC_API_KEY (+ APP_PASSWORD to require login)
-uv run python -m protocoliq.kb.acr                     # fetch ACR rating pages into corpus/acr/
-# put Apex_Elite_Manual_V11.pdf and ACR-Manual-on-Contrast-Media.pdf in corpus/
+```
+
+```bash
+cp .env.example .env    # then fill in the keys it lists
+```
+
+```bash
+uv run python -m protocoliq.kb.acr    # fetch the ACR rating pages into corpus/acr/
+```
+
+Put `Apex_Elite_Manual_V11.pdf` and `ACR-Manual-on-Contrast-Media.pdf` in `corpus/`, then build the frontend and start
+the server:
+
+```bash
 (cd web && npm install && npm run build)
-uv run python main.py                                   # http://localhost:8000
-uv run pytest                                           # rules, retrieval, citation checks, rate limiting, CDS card
 ```
 
-Frontend development: `cd web && npm run dev` (proxies `/api` and `/cds-services` to `PIQ_API`, default `http://localhost:8620`).
-
-Deploy: `scripts/deploy.sh` builds the web app and uploads a clean staging copy to Railway (code, built frontend, source PDFs, the FHIR and image snapshot, scanner programs and saved fallback proposals; never `.env`). Secrets live in Railway variables.
-
-Snapshot: `uv run python -m protocoliq.snapshot` re-seeds the worklist and saves every demo patient's record, labs, reports and images under `data/`; `--proposals` also saves one proposal per demo order. The app reads these only when the live source fails: the FHIR and image server (the header then says "snapshot"), or the model (the proposal is then labelled as saved, and contrast is still re-checked by the rules).
-
-## Layout
-
-```
-main.py                         entry point (uvicorn main:app or python main.py)
-protocoliq/server.py            FastAPI: auth, EHR endpoints, SSE recommendation stream, approve -> FHIR, evidence page images
-protocoliq/cds.py               CDS Hooks service
-protocoliq/engine/recommend.py  retrieval + streamed Claude decision + assembly
-protocoliq/engine/scan_program.py  UW protocol pages -> page-cited scanner program
-protocoliq/engine/contrast_rules.py  ACR Contrast Manual rules (iodinated, CT only)
-protocoliq/engine/validate.py   quote-in-source check
-protocoliq/kb/                  ACR tables, UW manual, Contrast Manual, BM25 search
-protocoliq/fhir/                SIIM FHIR client (offline snapshot fallback), patient summary, seed data
-protocoliq/siim.py              one gate for every SIIM request: 4 in flight, 10/s, 429 and gateway retries
-protocoliq/imaging.py           DICOMweb studies, series, real-unit pixels, PDF reports
-protocoliq/chat.py              grounded chat with sentence-level citations
-protocoliq/worklist.py          the 20-case worklist and its answer key
-web/src/ehr/                    demo EHR: chart, order composer, queue
-web/src/plugin/                 ProtocolIQ: live recommendation, scanner console
+```bash
+uv run python main.py    # http://localhost:8000
 ```
 
-## Sources and limits
+### Configuration
 
-- Source documents (ACR, UW, contrast manual) are **not** in this repository: redistribution needs permission. `corpus/` and `data/` are gitignored.
-- SIIM event keys stop working Dec 2, 2026 at 6:00 PM CT; the app then reads patient records and the saved image studies from its snapshot and the header shows "snapshot" instead of "live". Writes to FHIR (signing, approving) are then kept in the app only, and it says so.
-- Images are matched to a chart by the identifier on the FHIR record (DICOM PatientID), never by name.
-- Contrast rule thresholds and wording still need review by a clinician on the team.
-- Decision support only. All data is synthetic.
+All settings are read from `.env` (see [`.env.example`](.env.example)):
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `SIIM_API_KEY` | yes | SIIM hackathon FHIR + DICOMweb access |
+| `FHIR_BASE_URL` | no | FHIR server (default: the SIIM hackathon server) |
+| Language-model key and model name | yes | Named in `.env.example` |
+| `APP_PASSWORD` | no | Require a team password to open the app |
+| `SESSION_SECRET` | no | Signs the login cookie (defaults to `APP_PASSWORD`) |
+| `PUBLIC_URL` | no | Base URL that CDS cards link back to |
+| `APP_TZ` | no | Hospital time zone for "today", order times and lab ages (default `America/Chicago`) |
+| `CORPUS_DIR` | no | Where the source documents live (default `corpus/`) |
+
+## Development
+
+```bash
+uv run pytest            # rules, retrieval, citation checks, rate limiting, CDS cards
+```
+
+```bash
+uv run ruff check .      # Python lint
+```
+
+```bash
+cd web && npm run dev    # Vite dev server; proxies /api and /cds-services to PIQ_API (default http://localhost:8620)
+```
+
+Tests marked `corpus` need the source documents and are skipped automatically without them, which is how CI runs
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml): ruff, pytest, web lint and build).
+
+**Offline snapshot.** `uv run python -m protocoliq.snapshot` re-seeds the worklist and saves every demo patient's record,
+labs, reports and images under `data/`; `--proposals` also saves one proposal per demo order. The app falls back to these
+only when a live source fails.
+
+**Deploy.** [`scripts/deploy.sh`](scripts/deploy.sh) builds the web app and uploads a clean staging copy to Railway
+(code, built frontend, source PDFs, FHIR and image snapshot, scanner programs). It never ships `.env` and refuses to
+deploy if a key is found in the staged files; secrets live in Railway variables.
+
+**Demo video.** [`demo/`](demo/README.md) holds the Playwright recorder that produced `ProtocolIQ_demo.mp4`.
+
+## Project structure
+
+```
+ProtocolIQ_RSNA/
+├── main.py                      entry point (python main.py, or uvicorn main:app)
+├── protocoliq/                  backend (FastAPI)
+│   ├── server.py                auth, EHR endpoints, SSE proposal stream, approve → FHIR, evidence page images
+│   ├── cds.py                   CDS Hooks 2.0 service (order-select, order-sign)
+│   ├── engine/
+│   │   ├── recommend.py         retrieval + model decision + assembly, streamed
+│   │   ├── contrast_rules.py    ACR Contrast Manual rules (iodinated, CT only)
+│   │   ├── scan_program.py      UW protocol pages → page-cited scanner program
+│   │   └── validate.py          quote-in-source check
+│   ├── kb/                      ACR tables, UW manual, Contrast Manual, BM25 search
+│   ├── fhir/                    FHIR client (with snapshot fallback), patient summary, seed data
+│   ├── imaging.py               DICOMweb studies, series, real-unit pixels, PDF reports
+│   ├── chat.py                  grounded chat with sentence-level citations
+│   ├── siim.py                  one gate for every SIIM request (concurrency, rate limit, retries)
+│   ├── snapshot.py              offline snapshot of records, images and proposals
+│   ├── worklist.py              the 20-case worklist and its answer key
+│   └── demo_orders.py           the demo CT orders
+├── web/src/                     frontend (React 19, Vite, Tailwind v4)
+│   ├── App.tsx                  Cedar EHR shell and routing
+│   ├── ehr/                     worklist, patients, chart, protocol library
+│   ├── plugin/                  ProtocolIQ: live proposal, scanner setup
+│   ├── viewer/                  DICOM study browser and viewer
+│   ├── chat/                    grounded chat
+│   └── About.tsx                overview page
+├── tests/                       pytest suite
+├── eval/                        answer-key eval and latest results
+├── demo/                        demo video and its recorder
+├── docs/screenshots/            images used in this README
+├── scripts/deploy.sh            Railway deploy
+├── PRODUCT.md                   product brief: users, purpose, principles
+└── DESIGN.md                    design system: colour, type, components
+```
+
+## Source documents and limits
+
+- **Source documents are not in this repository.** The ACR rating pages, the ACR Manual on Contrast Media and the UW/GE
+  protocol manual need permission to redistribute, so `corpus/` and `data/` are gitignored.
+- **Synthetic data only.** All patients are synthetic, from the SIIM hackathon server. No real patients, sites or
+  deployments are implied.
+- **Decision support only.** The radiologist approves every protocol. Contrast rule thresholds and wording still need
+  review by a clinician on the team.
+- **Images are matched to a chart by the FHIR record's identifier** (DICOM PatientID), never by name.
+- **SIIM event keys expire Dec 2, 2026 at 6:00 PM CT.** After that the app reads records and images from its snapshot,
+  the header shows "snapshot", and FHIR writes (signing, approving) are kept in the app only, which it says.
+
+## Acknowledgements
+
+Built for the RSNA 2026 Vibe Coding Hackathon. Thanks to SIIM for the hackathon FHIR and DICOMweb servers, the American
+College of Radiology for the Appropriateness Criteria and the Manual on Contrast Media, and the University of Wisconsin
+for the UW/GE CT protocol manual.

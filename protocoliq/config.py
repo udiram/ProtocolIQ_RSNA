@@ -27,6 +27,18 @@ UW_MANUAL_NAME = "UW/GE CT Protocols, Revolution Apex Elite, Version 11 (2025)"
 APP_TZ = ZoneInfo(os.environ.get("APP_TZ", "America/Chicago"))
 
 
+# Prompt caching: a breakpoint on the last block of a prefix that repeats between requests. Reads cost about a
+# twentieth of the input price and refresh the 5-minute lifetime; a write costs a quarter more than plain input,
+# so only prefixes that really repeat are marked (see the call sites).
+CACHE = {"type": "ephemeral"}
+
+
+def log_usage(call: str, usage) -> None:
+    """One line per model call, so the logs show whether the prompt cache is being read."""
+    print(f"model call {call}: input {usage.input_tokens} uncached + {usage.cache_read_input_tokens or 0} cache read"
+          f" + {usage.cache_creation_input_tokens or 0} cache write, output {usage.output_tokens}", flush=True)
+
+
 def now() -> dt.datetime:
     return dt.datetime.now(APP_TZ)
 

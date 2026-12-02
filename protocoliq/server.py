@@ -28,6 +28,7 @@ import re
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -52,8 +53,6 @@ STORE = DATA_DIR / "orders.json"
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 COOKIE = "piq_session"
 _SECRET = (os.environ.get("SESSION_SECRET") or APP_PASSWORD or "dev").encode()
-
-from contextlib import asynccontextmanager
 
 
 @asynccontextmanager
@@ -119,7 +118,8 @@ def _authed(request: Request) -> bool:
     return not APP_PASSWORD or hmac.compare_digest(request.cookies.get(COOKIE, ""), _token())
 
 
-OPEN_PATHS = ("/api/login", "/api/session", "/api/health")
+# /api/about feeds the public Overview page: document counts and the last eval run, no patient data
+OPEN_PATHS = ("/api/login", "/api/session", "/api/health", "/api/about")
 
 
 # CDS Hooks clients are often browser apps on another origin (the public sandbox, a SMART-on-FHIR EHR shell),
@@ -190,14 +190,14 @@ def _about() -> dict:
     from protocoliq.engine.contrast_rules import is_ct
     from protocoliq.kb.acr import load_variants
     from protocoliq.kb.contrast_manual import ANCHORS
-    from protocoliq.kb.uw_manual import load_protocols
+    from protocoliq.kb.uw_manual import _doc, load_protocols
 
     variants = load_variants()
     ct = [v for v in variants if any(is_ct(r.procedure) for r in v.procedures)]
     out: dict = {
         "acr_topics": len({v.topic_id for v in ct}), "acr_scenarios": len(ct),
         "acr_ct_rows": sum(1 for v in ct for r in v.procedures if is_ct(r.procedure)),
-        "uw_protocols": len(load_protocols()), "contrast_rules": len(ANCHORS),
+        "uw_protocols": len(load_protocols()), "uw_pages": _doc().page_count, "contrast_rules": len(ANCHORS),
         "orders": len(_WORKLIST) + len(DEMO_ORDERS), "eval": None,
     }
     try:
@@ -251,8 +251,15 @@ _PRIORITY_RANK = {"stat": 0, "asap": 1, "urgent": 1, "routine": 2}
 
 def all_orders() -> list[ImagingOrder]:
     custom = [ImagingOrder.model_validate(o) for o in _store["custom"]]
-    wl = sorted(_WORKLIST, key=lambda o: (_PRIORITY_RANK.get(o.priority or "routine", 2), o.order_id))
-    return custom[::-1] + wl + DEMO_ORDERS
+    # one list, most urgent first: a STAT order is never below a routine one, whichever set it came from
+    rank = lambda o: _PRIORITY_RANK.get(o.priority or "routine", 2)  # noqa: E731
+    wl = sorted(_WORKLIST, key=lambda o: (rank(o), o.order_id))
+    # Orders signed in this EHR sort with the rest (newest first within a priority). Draft orders that another
+    # EHR sent through the open CDS Hooks endpoint stay reachable from their card link, but go last: nobody
+    # outside can push work above a STAT order.
+    own = [o for o in custom[::-1] if not o.patient_id.startswith("ext-")]
+    outside = [o for o in custom[::-1] if o.patient_id.startswith("ext-")]
+    return sorted(own + wl + DEMO_ORDERS, key=rank) + outside
 
 
 def upsert_order(o: ImagingOrder) -> None:
@@ -320,11 +327,14 @@ def _brief(o: ImagingOrder) -> dict:
     }
     if p:
         agent = contrast_agent_for(o.text)
+        decision = evaluate_contrast(p, agent, priority=o.priority)
         out["patient"] = {
             "id": p.patient_id, "name": p.display_name or p.name, "sex": p.sex,
             "age": age_years(p.birth_date, config.today()),
             "egfr": p.egfr.model_dump(mode="json") if p.egfr else None,
-            "contrast": evaluate_contrast(p, agent).decision,
+            "contrast": decision.decision,
+            # an eGFR of 8 marked only "Precautions" looks wrong beside 14 marked "High risk": say it is the dialysis pathway
+            "contrast_note": "dialysis" if decision.decision == "precautions" and any(h.rule_id == "DIALYSIS" for h in decision.hits) else None,
             "agent": agent,
         }
     return out
@@ -539,16 +549,18 @@ def protocols():
 
 
 @app.get("/api/protocols/{proto_id}/program")
-async def protocol_program(proto_id: str):
-    """The protocol as a scanner program (scout, groups, timing, kV/mA, recons...), each value page-cited."""
-    from protocoliq.engine.scan_program import extract, protocol_by_id
+async def protocol_program(proto_id: str, contrast: str = ""):
+    """The protocol as a scanner program (scout, groups, timing, kV/mA, recons...), each value page-cited.
+    `contrast=none` gives the program for a non-contrast exam: no post-contrast series, no injector."""
+    from protocoliq.engine.scan_program import extract, protocol_by_id, without_contrast
 
     if not protocol_by_id(proto_id):
         raise HTTPException(404, "Unknown protocol")
     try:
-        return await run_in_threadpool(extract, proto_id)
+        prog = await run_in_threadpool(extract, proto_id)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Could not build the scanner program: {e}") from e
+    return without_contrast(prog) if contrast == "none" else prog
 
 
 # ---------------------------------------------------------------- recommendation (SSE)
@@ -628,10 +640,63 @@ class Approval(BaseModel):
     exam: str
     protocol: str | None = None
     ge_numbers: str | None = None
-    contrast: str  # "iodinated" | "none"
+    contrast: str | None = None  # "iodinated" | "none": optional, and only ever checked against the exam, never trusted
     note: str | None = None
     rationale: str | None = None
     approver: str | None = None
+    contrast_acknowledged: bool = False  # the approver confirmed having reviewed a high-risk contrast finding
+    evidence_acknowledged: bool = False  # ... and having checked by hand what the proposal could not ground
+
+
+APPROVER = "Dr. Demo, Radiology"  # the signed-in user of the demo EHR
+PARTICIPANT = "http://terminology.hl7.org/CodeSystem/provenance-participant-type"
+SOURCES = ["ACR Appropriateness Criteria", "ACR Manual on Contrast Media (2026)", "UW/GE CT Protocols, Revolution Apex Elite v11"]
+
+
+def _write_approval(sr: dict, prov: dict) -> dict:
+    """Write the approved order and its Provenance together, and report exactly what the server now holds.
+
+    One transaction, so the order is never active without the record of who approved it. A server that does not
+    take transactions gets the two writes one after the other; if only the first lands, the result says so
+    ("partial") instead of claiming nothing was written. Both resources have fixed ids, so approving again is a
+    safe retry: it updates them, it does not duplicate them."""
+    refs = {"service_request": f"ServiceRequest/{sr['id']}", "provenance": f"Provenance/{prov['id']}"}
+    try:
+        fhir.transaction([sr, prov])
+        return {"ok": True, **refs, "atomic": True, "server": FHIR_BASE_URL}
+    except Exception as e:  # noqa: BLE001 - no transaction support, or the server is unreachable
+        first = str(e)[:300]
+    wrote: dict[str, str] = {}
+    error = first
+    for key, r in (("service_request", sr), ("provenance", prov)):
+        try:
+            fhir.put(r)
+            wrote[key] = refs[key]
+        except Exception as e:  # noqa: BLE001 - keep the approval in the app and say what is missing
+            error = str(e)[:300]
+            break
+    ok = len(wrote) == 2
+    return {"ok": ok, **wrote, "partial": len(wrote) == 1, "atomic": False, "server": FHIR_BASE_URL, **({} if ok else {"error": error})}
+
+
+def _evidence_gaps(order: ImagingOrder, patient: PatientSummary) -> list[str]:
+    """What the saved proposal for this order could not ground in its sources. Never calls the model."""
+    from protocoliq.engine.recommend import load_cached
+
+    r = load_cached(order, patient)
+    if not r:
+        return []
+    rec = r.recommendation
+    gaps = []
+    if not rec.exam.value:
+        gaps.append("No ACR scenario matched this indication, so the exam was not checked against ACR ratings.")
+    if not rec.protocol.value:
+        gaps.append("No UW protocol matched this order.")
+    cited = [f for f in (rec.acr_variant, rec.exam, rec.protocol, rec.phases, *rec.settings) if f.value]
+    missing = sum(1 for f in cited if f.status != "supported")
+    if missing:
+        gaps.append(f"{missing} cited quote{'s were' if missing > 1 else ' was'} not found on the cited page.")
+    return gaps
 
 
 @app.post("/api/orders/{oid}/approve")
@@ -640,8 +705,31 @@ async def approve(oid: str, body: Approval):
     patient = await run_in_threadpool(get_patient, order.patient_id)
     now = config.now().replace(microsecond=0).isoformat()
     sr_id = _sr_id(oid)
+    approver = body.approver or APPROVER
+    # High-risk contrast is the one hard stop. The server re-runs the rules on the exam being approved, so the
+    # check cannot be skipped by a client, and what was reviewed is written to the order with the approval.
+    if not is_ct(body.exam):
+        raise HTTPException(422, "ProtocolIQ approves CT exams only.")
+    # Whether the exam uses IV contrast is read from the exam itself, never from what the caller says: a request
+    # for "CT chest with IV contrast" marked contrast "none" would otherwise walk past the stop below.
+    agent = contrast_agent_for(body.exam)
+    if body.contrast is not None and body.contrast != agent:
+        raise HTTPException(422, f"'{body.exam}' {'uses IV contrast' if agent == 'iodinated' else 'is a non-contrast exam'}; the request said contrast '{body.contrast}'.")
+    decision = evaluate_contrast(patient, agent, priority=order.priority)
+    risk = [h.message for h in decision.hits if h.severity != "info"] if decision.decision == "high_risk" else []
+    if risk and not body.contrast_acknowledged:
+        raise HTTPException(409, "IV contrast is high risk for this patient. Confirm you have reviewed it before approving.")
+    # The other stop: a proposal with a gap in its evidence (no ACR scenario matched, no protocol, a quote that
+    # was not found on its page) cannot be approved as if it were grounded. A found quote shows the citation is
+    # real; it does not show the choice is clinically right, and a missing one means nobody has checked it yet.
+    gaps = await run_in_threadpool(_evidence_gaps, order, patient)
+    if gaps and not body.evidence_acknowledged:
+        raise HTTPException(409, "This proposal has gaps in its evidence. Confirm you have reviewed them before approving.")
     notes = [f"Protocol: {body.protocol} (GE #{body.ge_numbers})" if body.protocol else None,
-             f"IV contrast: {body.contrast}", body.note, f"ProtocolIQ rationale: {body.rationale}" if body.rationale else None]
+             f"IV contrast: {agent}",
+             f"Contrast high risk, reviewed by {approver}: " + " ".join(risk) if risk else None,
+             f"Evidence gaps, reviewed manually by {approver}: " + " ".join(gaps) if gaps else None,
+             body.note, f"ProtocolIQ rationale: {body.rationale}" if body.rationale else None]
     sr = {
         "resourceType": "ServiceRequest",
         "id": sr_id,
@@ -659,21 +747,20 @@ async def approve(oid: str, body: Approval):
     }
     prov = {
         "resourceType": "Provenance",
+        "id": f"{sr_id[:59]}-prov",  # one per order, so writing it again is an update, not a duplicate
         "target": [{"reference": f"ServiceRequest/{sr_id}"}],
         "recorded": now,
-        "activity": {"text": "Protocol approved by radiologist (ProtocolIQ proposal)"},
-        "agent": [{"who": {"display": body.approver or "Radiologist (ProtocolIQ demo)"}}],
+        "activity": {"text": "CT protocol approved by a radiologist; drafted by decision support"},
+        # who decided and what only drafted are separate agents: the radiologist verifies, the software assembles
+        "agent": [
+            {"type": {"coding": [{"system": PARTICIPANT, "code": "verifier", "display": "Verifier"}]}, "who": {"display": approver}},
+            {"type": {"coding": [{"system": PARTICIPANT, "code": "assembler", "display": "Assembler"}]},
+             "who": {"display": "ProtocolIQ (decision support software)"}},
+        ],
+        "entity": [{"role": "source", "what": {"display": s}} for s in SOURCES],
     }
-    fhir_result: dict = {"ok": False}
-    try:
-        saved = await run_in_threadpool(fhir.put, sr)
-        p = await run_in_threadpool(fhir.post, prov)
-        fhir_result = {"ok": True, "service_request": f"ServiceRequest/{saved.get('id', sr_id)}",
-                       "version": saved.get("meta", {}).get("versionId"), "provenance": f"Provenance/{p.get('id')}",
-                       "server": FHIR_BASE_URL}
-    except Exception as e:  # noqa: BLE001 - keep the approval locally and say so
-        fhir_result = {"ok": False, "error": str(e)[:300]}
-    record = {"at": now, **body.model_dump(), "fhir": fhir_result, "resource": sr}
+    fhir_result = await run_in_threadpool(_write_approval, sr, prov)
+    record = {"at": now, **body.model_dump(), "contrast": agent, "approver": approver, "contrast_risk": risk, "evidence_gaps": gaps, "fhir": fhir_result, "resource": sr}
     with _lock:
         _store["approvals"][oid] = record
         _save_store()
@@ -904,7 +991,7 @@ async def chat_patient(pid: str, body: ChatTurn):
         whole_pages = {s.page for s in sources if s.id.startswith("acrcmp:")}
         # the rule excerpts, unless the whole manual page they come from was retrieved anyway
         sections += [c for c in chat.contrast_sections(patient) if c.page not in whole_pages]
-        chat.answer(question, body.history, sections + sources, chat.PATIENT_SYSTEM, emit)
+        chat.answer(question, body.history, sections + sources, chat.PATIENT_SYSTEM, emit, stable=len(sections))
 
     return _chat_stream(work)
 

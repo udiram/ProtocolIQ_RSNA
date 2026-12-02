@@ -54,7 +54,7 @@ def run_case(case: dict, order) -> dict:
 
 
 def main(ids: list[str]) -> None:
-    pairs = [(c, o) for c, o in zip(worklist.cases(), worklist.orders()) if not ids or c["id"] in ids]
+    pairs = [(c, o) for c, o in zip(worklist.cases(), worklist.orders(), strict=True) if not ids or c["id"] in ids]
     with ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(lambda co: run_case(*co), pairs))
     ok = sum(1 for r in rows if r.get("correct"))

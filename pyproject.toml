@@ -1,7 +1,7 @@
 [project]
 name = "protocoliq"
 version = "0.1.0"
-description = "CT protocoling assistant: ACR appropriateness + UW protocol cards + FHIR, with a citation on every field"
+description = "CT protocoling plugin for the EHR: right exam, contrast safety and scanner protocol, each cited to its source page"
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=0.40",
@@ -19,7 +19,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.17.6",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -30,3 +33,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["protocoliq"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["web", "demo", "corpus", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]

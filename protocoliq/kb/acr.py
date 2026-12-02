@@ -125,7 +125,7 @@ def parse(html: str, topic_id: int, panel: str) -> list[AcrVariant]:
         procs: list[AcrProcedure] = []
         if table is not None:
             for tr in table.select("tr.procedurestr"):
-                cell = lambda cls: tr.find("td", class_=cls)  # noqa: E731
+                cell = lambda cls, tr=tr: tr.find("td", class_=cls)  # noqa: E731
                 name_td, cat_td, rating_td = cell("Procedure"), cell("ratingResult"), cell("rating")
                 if not (name_td and cat_td):
                     continue

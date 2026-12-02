@@ -102,7 +102,7 @@ def ship(jobs: list[tuple]) -> None:
     rank = {"CT": 0, "MR": 1}
     spent = kept = 0
     (out / "gray").mkdir(parents=True, exist_ok=True)
-    for (_st, _se, mod), files in sorted(by_series.items(), key=lambda kv: (rank.get(kv[0][2], 2), len(kv[1]))):
+    for (_st, _se, _mod), files in sorted(by_series.items(), key=lambda kv: (rank.get(kv[0][2], 2), len(kv[1]))):
         files = [f for f in files if f.exists()]
         size = sum(f.stat().st_size for f in files)
         if not files or spent + size > SHIP_BYTES:

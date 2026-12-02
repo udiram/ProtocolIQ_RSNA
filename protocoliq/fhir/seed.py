@@ -44,6 +44,21 @@ def _egfr(rid: str, pid: str, value: float, days_ago: int, today: dt.date) -> di
     }
 
 
+def _creatinine(rid: str, pid: str, value: float, days_ago: int, today: dt.date) -> dict:
+    """Serum creatinine drawn with the eGFR above. The value is the one the CKD-EPI 2021 equation gives for that
+    eGFR at the patient's age and sex, so the two results on the chart agree with each other."""
+    return {
+        "resourceType": "Observation",
+        "id": rid,
+        "status": "final",
+        "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "laboratory"}]}],
+        "code": {"coding": [{"system": LOINC, "code": "2160-0", "display": "Creatinine [Mass/volume] in Serum or Plasma"}]},
+        "subject": {"reference": f"Patient/{pid}"},
+        "effectiveDateTime": f"{(today - dt.timedelta(days=days_ago)).isoformat()}T08:30:00Z",
+        "valueQuantity": {"value": value, "unit": "mg/dL", "system": "http://unitsofmeasure.org", "code": "mg/dL"},
+    }
+
+
 def _condition(rid: str, pid: str, code: str, display: str, days_ago: int, today: dt.date) -> dict:
     return {
         "resourceType": "Condition",
@@ -77,13 +92,17 @@ def seed_resources(today: dt.date | None = None) -> list[dict]:
             }],
         },
         _egfr("piq-seed-ulrike-egfr", ULRIKE, 74.0, 6, today),  # recent, so her case is about the allergy
+        _creatinine("piq-seed-ulrike-creat", ULRIKE, 0.9, 6, today),
         # Wyatt: recent eGFR 38 -> the 30-45 band (prophylaxis only in high-risk circumstances)
         _egfr("piq-seed-wyatt-egfr", WYATT, 38.0, 2, today),
+        _creatinine("piq-seed-wyatt-creat", WYATT, 1.9, 2, today),
         # Zackary: AKI this admission + eGFR 24, on metformin -> high risk + hold metformin
         _egfr("piq-seed-zackary-egfr", ZACKARY, 24.0, 1, today),
+        _creatinine("piq-seed-zackary-creat", ZACKARY, 2.8, 1, today),
         _condition("piq-seed-zackary-aki", ZACKARY, "14669001", "Acute kidney injury (disorder)", 2, today),
         # Sharilyn: on dialysis, recent eGFR 8 -> dialysis pathway
         _egfr("piq-seed-sharilyn-egfr", SHARILYN, 8.0, 3, today),
+        _creatinine("piq-seed-sharilyn-creat", SHARILYN, 5.6, 3, today),
         _condition("piq-seed-sharilyn-dialysis", SHARILYN, "105502003", "Dependence on renal dialysis (finding)", 400, today),
     ]
 

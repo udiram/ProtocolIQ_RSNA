@@ -14,3 +14,16 @@ web/dist/
 demo/profile/
 demo/frames*/
 demo/node_modules/
+
+# Design tooling: sketches, review captures and caches stay local (the surface brief and DESIGN.md are kept)
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/hook.cache.json
+web/.impeccable/
+
+# Tool caches and OS files
+.ruff_cache/
+.playwright-mcp/
+.DS_Store
+demo/work/

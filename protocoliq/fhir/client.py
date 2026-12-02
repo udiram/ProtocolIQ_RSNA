@@ -15,7 +15,8 @@ import hashlib
 import json
 import os
 import threading
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 import httpx
 
@@ -91,7 +92,7 @@ class FhirClient:
             for e in bundle.get("entry", []):
                 if "resource" in e:
                     yield e["resource"]
-            nxt = next((l["url"] for l in bundle.get("link", []) if l.get("relation") == "next"), None)
+            nxt = next((ln["url"] for ln in bundle.get("link", []) if ln.get("relation") == "next"), None)
             if not nxt:
                 return
             # HAPI builds `next` with its internal host; keep only the query string.

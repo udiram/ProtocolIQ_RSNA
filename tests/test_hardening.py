@@ -66,6 +66,7 @@ def _aki_patient() -> PatientSummary:
                           has_acute_kidney_injury=True, on_metformin=True)
 
 
+@pytest.mark.corpus
 def test_cds_card_warns_when_the_better_exam_needs_contrast_the_patient_should_not_simply_get(monkeypatch):
     from protocoliq import cds, server
 
@@ -151,6 +152,7 @@ def test_unknown_api_route_is_a_404_not_the_app_shell():
     assert client.get("/api/status").json()["fhir"] in ("live", "snapshot", "unknown")
 
 
+@pytest.mark.corpus
 def test_library_chat_reads_the_matching_protocol_whole():
     """The timing, contrast and recon tables of one protocol sit on different pages: all of them are retrieved."""
     from protocoliq import chat
@@ -199,6 +201,7 @@ def test_cds_endpoints_answer_cors_preflight_and_reject_bad_json():
     assert "access-control-allow-origin" not in c.get("/api/health").headers  # the app's own API stays same-origin
 
 
+@pytest.mark.corpus
 def test_cancer_history_finds_the_oncology_scenario_without_displacing_the_rest():
     from protocoliq.engine.recommend import cancer_history, gather_candidates
     from protocoliq.models import CodedItem
@@ -259,6 +262,7 @@ def test_an_order_that_already_includes_the_rated_exam_is_kept_not_narrowed():
     assert not suggests_change("CT head without IV contrast", 9, True, "CT head without IV contrast", 9)
 
 
+@pytest.mark.corpus
 def test_sibling_scenarios_take_turns_between_topics():
     from protocoliq.engine.recommend import gather_candidates
 
@@ -268,6 +272,7 @@ def test_sibling_scenarios_take_turns_between_topics():
     assert any(v.topic.startswith("Cerebrovascular Diseases-Stroke") and "suspected acute" in v.text.lower() for v in variants)
 
 
+@pytest.mark.corpus
 def test_cds_card_admits_when_the_rating_depends_on_the_scenario(monkeypatch):
     """Head strike on anticoagulation: keyword search ties the plain trauma scenarios (CT head rated 9) with the
     vascular-injury ones (rated 5). The card must not tell the clinician to switch to a CTA."""
@@ -286,3 +291,124 @@ def test_cds_card_admits_when_the_rating_depends_on_the_scenario(monkeypatch):
         reasonCode=[{"text": "Acute shortness of breath, tachycardia. Suspected pulmonary embolism, high pretest probability."}])
     (card,) = cds._cards(body, "https://piq.example")
     assert card["suggestions"][0]["label"] == "Change to CTA pulmonary arteries with IV contrast"
+
+
+def _approval_client(tmp_path, monkeypatch, patient, order, written, *, transaction=True, fail=()):
+    """The approve endpoint with the FHIR server and the saved proposal replaced by fakes."""
+    from fastapi.testclient import TestClient
+
+    from protocoliq import server
+    from protocoliq.fhir.client import FhirError
+
+    def put(r):
+        if r["resourceType"] in fail:
+            raise FhirError(f"PUT {r['resourceType']} -> 500")
+        written.append(r)
+        return {"id": r["id"]}
+
+    def tx(rs):
+        if not transaction:
+            raise FhirError("POST  -> 400 transactions not supported")
+        written.extend(rs)
+        return {}
+
+    monkeypatch.setattr(server, "get_order", lambda _oid: order)
+    monkeypatch.setattr(server, "get_patient", lambda _pid: patient)
+    monkeypatch.setattr(server.fhir, "put", put)
+    monkeypatch.setattr(server.fhir, "transaction", tx)
+    monkeypatch.setattr(server, "_evidence_gaps", lambda _o, _p: [])
+    monkeypatch.setattr(server, "STORE", tmp_path / "orders.json")
+    monkeypatch.setitem(server._store, "approvals", {})
+    client = TestClient(server.app)
+    client.cookies.set(server.COOKIE, server._token())
+    return client, server
+
+
+CT_AP = ImagingOrder(order_id="t-ack", patient_id="p1", text="CT abdomen and pelvis with IV contrast", priority="routine")
+
+
+def test_high_risk_contrast_cannot_be_approved_without_the_radiologist_s_acknowledgment(tmp_path, monkeypatch):
+    """The one hard stop. The server re-runs the rules, so a client cannot skip it; what was reviewed is written
+    to the order, and the Provenance names the radiologist and the software as separate agents."""
+    written: list[dict] = []
+    client, server = _approval_client(tmp_path, monkeypatch, _aki_patient(), CT_AP, written)
+    body = {"exam": CT_AP.text, "protocol": "Abd/Pelvis", "ge_numbers": "6.1"}
+
+    assert client.post("/api/orders/t-ack/approve", json=body).status_code == 409
+    assert written == [] and "t-ack" not in server._store["approvals"]
+
+    r = client.post("/api/orders/t-ack/approve", json={**body, "contrast_acknowledged": True})
+    assert r.status_code == 200 and r.json()["contrast_risk"] and r.json()["contrast"] == "iodinated"
+    assert r.json()["fhir"]["ok"] and r.json()["fhir"]["atomic"]
+    sr, prov = written
+    assert any("Contrast high risk, reviewed by" in n["text"] for n in sr["note"])
+    assert [a["type"]["coding"][0]["code"] for a in prov["agent"]] == ["verifier", "assembler"]
+    assert prov["target"][0]["reference"] == f"ServiceRequest/{sr['id']}" and prov["id"]
+
+    # the same patient, approved for a non-contrast exam: nothing to acknowledge
+    written.clear()
+    ok = client.post("/api/orders/t-ack/approve", json={**body, "exam": "CT abdomen and pelvis without IV contrast"})
+    assert ok.status_code == 200 and ok.json()["contrast_risk"] == [] and ok.json()["contrast"] == "none"
+
+
+def test_contrast_is_read_from_the_exam_not_from_what_the_caller_claims(tmp_path, monkeypatch):
+    """A contrast exam labelled contrast "none" must not walk past the high-risk stop."""
+    written: list[dict] = []
+    client, server = _approval_client(tmp_path, monkeypatch, _aki_patient(), CT_AP, written)
+    lie = {"exam": "CT chest WITH IV contrast", "contrast": "none", "contrast_acknowledged": False}
+    assert client.post("/api/orders/t-ack/approve", json=lie).status_code == 422
+    assert client.post("/api/orders/t-ack/approve", json={"exam": "CT chest WITH IV contrast"}).status_code == 409
+    assert client.post("/api/orders/t-ack/approve", json={"exam": "CTA chest", "contrast": "none"}).status_code == 422
+    assert client.post("/api/orders/t-ack/approve", json={"exam": "MRI abdomen", "contrast": "none"}).status_code == 422
+    assert written == [] and server._store["approvals"] == {}
+    honest = client.post("/api/orders/t-ack/approve", json={"exam": "CT chest WITH IV contrast", "contrast": "iodinated", "contrast_acknowledged": True})
+    assert honest.status_code == 200 and honest.json()["contrast"] == "iodinated"
+
+
+def test_a_proposal_with_evidence_gaps_needs_a_manual_review_to_approve(tmp_path, monkeypatch):
+    written: list[dict] = []
+    healthy = PatientSummary(patient_id="p1", name="T", egfr=LabValue(value=90, date=dt.date.today()))
+    order = ImagingOrder(order_id="t-gap", patient_id="p1", text="CT head without IV contrast")
+    client, server = _approval_client(tmp_path, monkeypatch, healthy, order, written)
+    monkeypatch.setattr(server, "_evidence_gaps", lambda _o, _p: ["No ACR scenario matched this indication, so the exam was not checked against ACR ratings."])
+    assert client.post("/api/orders/t-gap/approve", json={"exam": order.text}).status_code == 409
+    r = client.post("/api/orders/t-gap/approve", json={"exam": order.text, "evidence_acknowledged": True})
+    assert r.status_code == 200 and r.json()["evidence_gaps"]
+    assert any("Evidence gaps, reviewed manually by" in n["text"] for n in written[0]["note"])
+
+
+def test_a_half_written_approval_says_exactly_what_the_fhir_server_holds(tmp_path, monkeypatch):
+    """No transaction support and the Provenance write fails: the order IS active on the server, so the result
+    must not read as "nothing was written". Both ids are fixed, so approving again is a safe retry."""
+    written: list[dict] = []
+    healthy = PatientSummary(patient_id="p1", name="T", egfr=LabValue(value=90, date=dt.date.today()))
+    client, _server = _approval_client(tmp_path, monkeypatch, healthy, CT_AP, written, transaction=False, fail=("Provenance",))
+    f = client.post("/api/orders/t-ack/approve", json={"exam": CT_AP.text}).json()["fhir"]
+    assert f["ok"] is False and f["partial"] is True and f["service_request"].startswith("ServiceRequest/") and "provenance" not in f
+    assert [r["resourceType"] for r in written] == ["ServiceRequest"]
+
+    written.clear()
+    client, _server = _approval_client(tmp_path, monkeypatch, healthy, CT_AP, written, transaction=False)
+    again = client.post("/api/orders/t-ack/approve", json={"exam": CT_AP.text}).json()["fhir"]
+    assert again["ok"] and not again["partial"] and [r["id"] for r in written] == [again["service_request"].split("/")[1], again["provenance"].split("/")[1]]
+
+    written.clear()
+    client, _server = _approval_client(tmp_path, monkeypatch, healthy, CT_AP, written, transaction=False, fail=("ServiceRequest", "Provenance"))
+    none = client.post("/api/orders/t-ack/approve", json={"exam": CT_AP.text}).json()["fhir"]
+    assert none["ok"] is False and none["partial"] is False and written == []
+
+
+@pytest.mark.corpus
+def test_cds_card_offers_but_does_not_recommend_a_change_to_a_high_risk_contrast_exam(monkeypatch):
+    from protocoliq import cds, server
+
+    monkeypatch.setattr(server, "get_patient", lambda _pid: _aki_patient())
+    body = {
+        "fhirServer": server.FHIR_BASE_URL,
+        "context": {"patientId": "p1", "draftOrders": {"entry": [{"resource": {
+            "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT abdomen without IV contrast"},
+            "reasonCode": [{"text": "Pancreatic mass on ultrasound, weight loss. Suspected pancreatic cancer."}]}}]}},
+    }
+    (card,) = cds._cards(body, "https://piq.example")
+    assert card["suggestions"][0]["isRecommended"] is False
+    assert "Consider" not in card["extension"]["protocoliq"]["summary"]

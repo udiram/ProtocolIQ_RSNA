@@ -25,6 +25,8 @@ export interface ContrastDecision {
   agent: Agent;
   decision: Decision;
   hits: RuleHit[];
+  /** A STAT order: the manual's emergency-setting passages were applied. */
+  emergent?: boolean;
 }
 
 export interface Cited<T> {
@@ -119,7 +121,12 @@ export interface ApprovalRecord {
   ge_numbers?: string | null;
   contrast: string;
   note?: string | null;
-  fhir: { ok: boolean; service_request?: string; version?: string; provenance?: string; server?: string; error?: string };
+  approver?: string | null;
+  /** The high-risk contrast findings the approver confirmed having reviewed. */
+  contrast_risk?: string[];
+  /** What the proposal could not ground (no ACR scenario, a quote not found) and the approver reviewed by hand. */
+  evidence_gaps?: string[];
+  fhir: { ok: boolean; /** the order was written but its Provenance was not */ partial?: boolean; service_request?: string; version?: string; provenance?: string; server?: string; error?: string };
   resource: Record<string, unknown>;
 }
 
@@ -134,6 +141,8 @@ export interface Brief {
     age?: number | null;
     egfr: Lab | null;
     contrast: Decision;
+    /** Why, when the label alone would look wrong beside the eGFR ("dialysis"). */
+    contrast_note?: string | null;
     agent: Agent;
   } | null;
 }
@@ -233,7 +242,8 @@ export const api = {
   census: () => req<CensusPatient[]>("/api/census"),
   patientOrders: (pid: string) => req<Brief[]>(`/api/patients/${encodeURIComponent(pid)}/orders`),
   labs: (pid: string) => req<{ egfr: LabPoint[]; creatinine: LabPoint[] }>(`/api/patients/${encodeURIComponent(pid)}/labs`),
-  program: (protoId: string) => req<ScanProgram>(`/api/protocols/${encodeURIComponent(protoId)}/program`),
+  /** `noContrast`: the program for a non-contrast exam (no post-contrast series, no injector). */
+  program: (protoId: string, noContrast = false) => req<ScanProgram>(`/api/protocols/${encodeURIComponent(protoId)}/program${noContrast ? "?contrast=none" : ""}`),
   /** The same CDS Hooks call an outside EHR makes, with our FHIR server as the EHR's. */
   cdsOrderSelect: (patientId: string, exam: string, reason: string) =>
     req<{ cards: CdsCard[] }>("/cds-services/protocoliq-order-select", {
@@ -264,6 +274,7 @@ export interface AboutInfo {
   acr_scenarios: number;
   acr_ct_rows: number;
   uw_protocols: number;
+  uw_pages?: number;
   contrast_rules: number;
   orders: number;
   eval: { correct: number; total: number; cited: number; median_seconds: number | null; ran?: string | null } | null;
@@ -296,7 +307,7 @@ export interface CdsCard {
   source: { label: string; url?: string };
   /** `summary` is capped at 140 characters by the CDS Hooks spec; our own shell shows the uncut sentence. */
   extension?: { protocoliq?: { summary?: string } };
-  suggestions?: { label: string; uuid: string; actions: { type: string; description: string; resource: { code?: { text?: string } } }[] }[];
+  suggestions?: { label: string; uuid: string; isRecommended?: boolean; actions: { type: string; description: string; resource: { code?: { text?: string } } }[] }[];
 }
 
 export interface Leaf {
@@ -318,6 +329,8 @@ export interface ScanProgram {
   recons: LeafMap[];
   reformats: LeafMap[];
   notes: string[];
+  /** Present on the non-contrast program: what the manual lists for the with-contrast exam and was left out. */
+  omitted?: { groups: string[]; recons: number; injector: boolean; untimed: string[] };
 }
 
 export type Partial =

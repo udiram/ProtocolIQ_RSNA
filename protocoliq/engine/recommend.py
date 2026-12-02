@@ -19,7 +19,8 @@ import hashlib
 import json
 import re
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import anthropic
 from pydantic import BaseModel
@@ -27,7 +28,12 @@ from pydantic import BaseModel
 from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
 from protocoliq.engine.contrast_rules import (
-    contrast_agent_for, evaluate_contrast, is_ct, normalize_exam, order_covers, same_exam,
+    contrast_agent_for,
+    evaluate_contrast,
+    is_ct,
+    normalize_exam,
+    order_covers,
+    same_exam,
 )
 from protocoliq.engine.validate import validate_recommendation
 from protocoliq.kb.acr import AcrVariant, to_passages
@@ -35,7 +41,15 @@ from protocoliq.kb.contrast_manual import load_rule_passages
 from protocoliq.kb.search import for_weight, search_acr, search_uw, with_siblings
 from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, protocol_passages
 from protocoliq.models import (
-    AcrRow, CitedField, ImagingOrder, Passage, PatientSummary, Phase, ProtocolRef, Recommendation, age_years,
+    AcrRow,
+    CitedField,
+    ImagingOrder,
+    Passage,
+    PatientSummary,
+    Phase,
+    ProtocolRef,
+    Recommendation,
+    age_years,
 )
 
 PROMPT_VERSION = "11-covered-orders"
@@ -312,8 +326,8 @@ def _load_json(data: dict, order: ImagingOrder, patient: PatientSummary) -> Reco
     rec.ordered_same_exam = bool(ordered and same_exam(order.text, ordered.get("procedure")))
     rec.order_covers_pick = bool(best and order_covers(order.text, best.get("procedure")))
     exam = best["procedure"] if best and rec.change_suggested else order.text
-    rec.contrast = evaluate_contrast(patient, contrast_agent_for(exam), today=today)
-    rec.contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today)
+    rec.contrast = evaluate_contrast(patient, contrast_agent_for(exam), today=today, priority=order.priority)
+    rec.contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today, priority=order.priority)
     r.recommendation = validate_recommendation(rec, r.passages)  # re-check with the current validator
     return r.model_copy(update={"cached": True})
 
@@ -378,7 +392,7 @@ class _LiveEmitter:
                 "variant": v.text if v else None,
                 "ordered": {"procedure": ordered.procedure, "rating": ordered.rating, "category": ordered.category} if ordered else None,
                 "recommended": {"procedure": best.procedure, "rating": best.rating, "category": best.category} if best else None,
-                "contrast": evaluate_contrast(self.patient, agent, today=self.today).model_dump(),
+                "contrast": evaluate_contrast(self.patient, agent, today=self.today, priority=self.order.priority).model_dump(),
             })
 
         if "protocol" not in self.sent and self._done(d, "uw_protocol"):
@@ -423,7 +437,7 @@ def recommend(
     age = age_years(patient.birth_date, today)
     pediatric = age is not None and age < 18
 
-    contrast_iod = evaluate_contrast(patient, "iodinated", today=today)
+    contrast_iod = evaluate_contrast(patient, "iodinated", today=today, priority=order.priority)
     emit("stage", {"step": "contrast", "label": "Applied ACR contrast rules"})
 
     variants, protocols, passages = gather_candidates(order, pediatric=pediatric, weight_lb=patient.weight_lb,
@@ -458,12 +472,15 @@ def recommend(
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}},
-        system=SYSTEM,
+        # The instructions are the only part every proposal shares: the passages after them are retrieved per order
+        # (about 5% repeat across the worklist), so marking them would cost a cache write that is almost never read.
+        system=[{"type": "text", "text": SYSTEM, "cache_control": config.CACHE}],
         messages=[{"role": "user", "content": user}],
     ) as stream:
         for chunk in stream.text_stream:
             live.feed(chunk)
         resp = stream.get_final_message()
+    config.log_usage(f"proposal {order.order_id}", resp.usage)
     if resp.stop_reason == "refusal":
         raise RuntimeError(f"The model declined: {getattr(resp.stop_details, 'explanation', None)}")
     if resp.stop_reason == "max_tokens":
@@ -530,8 +547,8 @@ def _assemble(order, draft: LlmDraft, patient, variants: list[AcrVariant], proto
         if non_ct:
             top = max(non_ct, key=lambda r: r.rating or 0)
             out_of_scope = f"ACR rates {top.procedure} {top.rating}/9 for this scenario, above any CT. ProtocolIQ covers CT only."
-    contrast = evaluate_contrast(patient, contrast_agent_for(recommended_exam), today=today)
-    contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today)
+    contrast = evaluate_contrast(patient, contrast_agent_for(recommended_exam), today=today, priority=order.priority)
+    contrast_ordered = evaluate_contrast(patient, contrast_agent_for(order.text), today=today, priority=order.priority)
 
     phases = [Phase(name=p.name, delay_seconds=p.delay_seconds, coverage=p.coverage or None).model_dump()
               for p in draft.phases]

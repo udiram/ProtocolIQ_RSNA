@@ -13,8 +13,8 @@ sentence comes back tied to the exact text it rests on. Events stream to the bro
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from functools import lru_cache
-from typing import Callable
 
 import anthropic
 import pymupdf
@@ -24,9 +24,9 @@ from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL
 from protocoliq.kb import contrast_manual
 from protocoliq.kb.acr import load_variants
+from protocoliq.kb.pdf import LOCK as PDF_LOCK
 from protocoliq.kb.search import size_pairs, tokenize
 from protocoliq.kb.uw_manual import UW_MANUAL_NAME, UW_MANUAL_URL, load_protocols, page_text
-from protocoliq.kb.pdf import LOCK as PDF_LOCK
 from protocoliq.models import Passage, PatientSummary, age_years
 
 DOCS_SYSTEM = """You are ProtocolIQ's protocol librarian for a CT department. Answer questions using only the documents provided: pages of the UW/GE CT protocol manual (Revolution Apex Elite v11), ACR Appropriateness Criteria rating tables, and the ACR Manual on Contrast Media (2026).
@@ -271,15 +271,35 @@ def _doc_block(p: Passage) -> dict:
             "title": title[:400], "citations": {"enabled": True}}
 
 
+def _breakpoints(passages: list[Passage], stable: int) -> set[int]:
+    """The documents that end a run likely to be sent again, unchanged, with the next question: the record and
+    rule excerpts (`stable` leading passages), then the pages of the protocol being discussed. A cache write costs
+    a quarter more than plain input, so what follows the question (runner-up protocols, ACR tables, Contrast
+    Manual pages) is left unmarked: it rarely repeats."""
+    marks = {stable - 1} if stable else set()
+    uw = [i for i, p in enumerate(passages) if p.id.startswith("uw:")]
+    if uw:
+        main = passages[uw[0]].id.split(":")[1]
+        marks.add(max(i for i in uw if passages[i].id.split(":")[1] == main))
+    return marks
+
+
 def answer(question: str, history: list[dict], passages: list[Passage], system: str, emit: Emit,
-           client: anthropic.Anthropic | None = None) -> None:
+           client: anthropic.Anthropic | None = None, stable: int = 0) -> None:
+    """`stable`: how many leading passages stay the same for the whole conversation (the patient's record)."""
     client = client or anthropic.Anthropic()
     emit("sources", {"passages": [p.model_dump() for p in passages]})
-    msgs: list[dict] = []
-    for h in history[-6:]:  # earlier turns as plain text (documents are re-sent with the new question)
-        if h.get("role") in ("user", "assistant") and h.get("text"):
-            msgs.append({"role": h["role"], "content": h["text"][:4000]})
-    msgs.append({"role": "user", "content": [_doc_block(p) for p in passages] + [{"type": "text", "text": question}]})
+    docs = [_doc_block(p) for p in passages]
+    for i in _breakpoints(passages, stable):
+        docs[i]["cache_control"] = config.CACHE
+    turns = [{"role": h["role"], "content": h["text"][:4000]} for h in history[-6:]  # earlier turns as plain text
+             if h.get("role") in ("user", "assistant") and h.get("text")]
+    # The documents lead the request, ahead of the earlier turns: the prompt cache matches from the start, so
+    # a follow-up question reads the documents it shares with the last one instead of paying for them again.
+    if turns and docs:
+        msgs: list[dict] = [{"role": "user", "content": docs}, *turns, {"role": "user", "content": question}]
+    else:
+        msgs = [*turns, {"role": "user", "content": [*docs, {"type": "text", "text": question}]}]
 
     block = -1
     with client.messages.stream(model=ANTHROPIC_MODEL, max_tokens=2500, output_config={"effort": "low"},
@@ -298,5 +318,8 @@ def answer(question: str, history: list[dict], passages: list[Passage], system: 
         final = stream.get_final_message()
     if final.stop_reason == "refusal":
         emit("error", {"message": "The model declined to answer this question."})
-    emit("done", {"usage": {"input": final.usage.input_tokens, "output": final.usage.output_tokens}})
+    config.log_usage("chat", final.usage)
+    emit("done", {"usage": {"input": final.usage.input_tokens, "output": final.usage.output_tokens,
+                            "cache_read": final.usage.cache_read_input_tokens or 0,
+                            "cache_write": final.usage.cache_creation_input_tokens or 0}})
 

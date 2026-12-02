@@ -16,6 +16,7 @@ import threading
 
 import anthropic
 
+from protocoliq import config
 from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
 from protocoliq.kb.uw_manual import UwProtocol, load_protocols, page_text
 
@@ -119,6 +120,73 @@ def _verify(node, pages: dict[int, str]):
     return node
 
 
+# A UW protocol often covers both the without- and the with-contrast exam (Brain - Routine has a
+# "Non-Con" and a "Post Con" series). When the proposal is a non-contrast CT, the console must not
+# walk the technologist through the post-contrast series or the injector.
+_NONCON = re.compile(r"non[-\s]?con|without|w\s*/\s*o\b|\bwo\b|pre[-\s]?con|unenhanced|calcium scor", re.I)
+_CON = re.compile(
+    r"post[-\s]?con|\bwith\b|w\s*/\s*c\b|contrast|arterial|portal|venous|venogra|delay|parenchymal|urothelial|"
+    r"nephrographic|excretory|\bct[av]\b|angio|smart\s*prep|\d\s*min",
+    re.I,
+)
+_INJECTION = re.compile(r"inject|bolus|smart\s*prep", re.I)
+
+
+def _val(node, key: str) -> str:
+    v = node.get(key)
+    return (v.get("value") or "") if isinstance(v, dict) else (v or "")
+
+
+def _uses_contrast(group: dict) -> bool:
+    """True only when the manual's own wording says this group is scanned after an injection."""
+    name = re.sub(r"^series\s*\d+\s*(\(optional\))?[,\s]*(group\s*\d+)?\s*[-–:]?\s*", "", _val(group, "name"), flags=re.I)
+    if _NONCON.search(name):
+        return False
+    return bool(_CON.search(name) or _INJECTION.search(_val(group, "timing")))
+
+
+def _series_of(text: str) -> set[str]:
+    return {f"series {n}" for n in re.findall(r"series\s*(\d+)", text, re.I)}
+
+
+def without_contrast(prog: dict) -> dict:
+    """The program for a non-contrast exam. The injector program always goes. Post-contrast groups and
+    their recons go only when the manual itself labels a non-contrast group beside them (a chest protocol
+    with one acquisition, used with or without contrast, keeps that acquisition). What went is named in
+    `omitted`, so the console can say so."""
+    groups = [g for s in prog["series"] for g in s["groups"]]
+    has_noncon = any(_NONCON.search(_val(g, "name")) for g in groups)
+    dropped = [g for g in groups if _uses_contrast(g)] if has_noncon else []
+    kept_series = set().union(*[_series_of(_val(g, "name")) for g in groups if g not in dropped])
+    gone_series = set().union(*[_series_of(_val(g, "name")) for g in dropped]) - kept_series
+
+    def recon_gone(r: dict) -> bool:
+        name = _val(r, "name")
+        if not dropped or _NONCON.search(name):
+            return False
+        applies = _series_of(_val(r, "applies_to"))
+        return bool(re.search(r"w\s*/\s*c\b|post[-\s]?con|with (iv )?contrast", name, re.I)) or (bool(applies) and applies <= gone_series)
+
+    # a kept acquisition has no injection to time from
+    untimed = [g for g in groups if g not in dropped and re.search(r"inject|bolus|smart\s*prep|contrast", _val(g, "timing"), re.I)]
+    series = [{**s, "groups": [{k: v for k, v in g.items() if not (k == "timing" and g in untimed)} for g in s["groups"] if g not in dropped]}
+              for s in prog["series"]]
+    recons = [r for r in prog["recons"] if not recon_gone(r)]
+    return {
+        **prog,
+        "contrast": {},
+        "series": [s for s in series if s["groups"]],
+        "recons": recons,
+        "notes": [n for n in prog["notes"] if not re.search(r"^contrast\b|mgI|inject|saline flush|with-contrast", n, re.I)],
+        "omitted": {
+            "groups": [_val(g, "name") for g in dropped],
+            "recons": len(prog["recons"]) - len(recons),
+            "injector": any(_val(prog["contrast"], k) for k in SECTIONS["contrast"]),
+            "untimed": [_val(g, "name") for g in untimed],
+        },
+    }
+
+
 def protocol_by_id(pid: str) -> UwProtocol | None:
     return next((p for p in load_protocols() if p.id == pid), None)
 
@@ -154,10 +222,12 @@ def extract(pid: str, client: anthropic.Anthropic | None = None) -> dict:
             model=ANTHROPIC_MODEL,
             max_tokens=12000,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-            system=SYSTEM_HEAD + FIELD_GUIDE + """
-For 'group', item names the series and group, e.g. "Series 2, Group 1 - Late arterial". For 'recon', item names the recon, e.g. "Recon 1 (ST LATE ARTERIAL QC)". For 'reformat', item is the reformat name, e.g. "SA BODY".""",
+            # the instructions are the same for every protocol; the pages after them are read once and saved to disk
+            system=[{"type": "text", "cache_control": config.CACHE, "text": SYSTEM_HEAD + FIELD_GUIDE + """
+For 'group', item names the series and group, e.g. "Series 2, Group 1 - Late arterial". For 'recon', item names the recon, e.g. "Recon 1 (ST LATE ARTERIAL QC)". For 'reformat', item is the reformat name, e.g. "SA BODY"."""}],
             messages=[{"role": "user", "content": f"Protocol: {proto.name} (GE #{proto.ge_numbers})\n\n{body}"}],
         )
+        config.log_usage(f"scanner program {pid}", resp.usage)
         if resp.stop_reason != "end_turn":
             raise RuntimeError(f"Scanner program extraction stopped: {resp.stop_reason}")
         raw = json.loads(next(b.text for b in resp.content if b.type == "text"))

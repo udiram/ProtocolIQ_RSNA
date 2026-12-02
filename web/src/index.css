@@ -1,35 +1,64 @@
 @import "tailwindcss";
 
-/* Design tokens. Dark, quiet surfaces (after sceneai.art); one teal accent; clinical status colours. */
+/* Design tokens. See DESIGN.md.
+   Cedar EHR (the host) wears evergreen. ProtocolIQ (the guest) wears ultramarine and sits on white label
+   stock. Red and yellow are stickers: solid, rare, and only where something needs a clinician's eye. */
 @theme {
-  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* Graphite neutrals: everything that is "the EHR" */
-  --color-bg: #0c0d10;
-  --color-panel: #121318;
-  --color-card: #17181e;
-  --color-raised: #1e1f26;
-  --color-hover: #24262e;
-  --color-line: #25272f;
-  --color-line-strong: #343641;
-  --color-fg: #eceef3;
-  --color-fg-2: #c8cbd4;
-  --color-muted: #9a9daa;
-  --color-subtle: #8a8d99;
+  /* Working screens run on two sizes, meta and ui: rank is carried by weight, width and rule.
+     lead is kept for the answer line and the patient's name; title for a page's own heading. */
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-ui: 0.875rem;
+  --text-ui--line-height: 1.25rem;
+  --text-lead: 1.0625rem;
+  --text-lead--line-height: 1.4rem;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.7rem;
 
-  /* ProtocolIQ brand: used ONLY for the plugin and for "verified source" */
-  --color-accent: #6ea8ff;
-  --color-accent-strong: #3d86ff;
-  --color-accent-ink: #061733;
+  /* Surfaces */
+  --color-ground: #e3e9ed;
+  --color-panel: #f3f6f7;
+  --color-sheet: #ffffff;
+  --color-sunk: #eaeff2;
+  --color-hover: #e9eef1;
 
-  /* Clinical status: safe / attention / risk. Nothing else is green, amber or red. */
-  --color-ok: #3ecf8e;
-  --color-warn: #f2b544;
-  --color-risk: #f26b6b;
-  --color-info: #9a9daa;
+  /* Ink */
+  --color-ink: #0b141b;
+  --color-ink-2: #2f3c47;
+  --color-mute: #56636e;
+  --color-rule: #d3dbe0;
+  --color-rule-strong: #a9b5be;
 
-  --radius-card: 16px;
+  /* Host: Cedar EHR */
+  --color-shell: #0f3d36;
+  --color-shell-2: #17514a;
+  --color-shell-ink: #f1f7f4;
+  --color-shell-mute: #a7c6bd;
+
+  /* Guest: ProtocolIQ */
+  --color-guest: #1b2fcb;
+  --color-guest-strong: #1423a3;
+  --color-guest-soft: #eceefd;
+  --color-guest-ink: #ffffff;
+
+  /* Clinical status. Nothing else is green, yellow or red. */
+  --color-ok: #136c3c;
+  --color-ok-soft: #e2f2e8;
+  --color-warn: #f2b400;
+  --color-warn-ink: #6f4b00;
+  --color-warn-soft: #fff3c9;
+  --color-risk: #c41a28;
+  --color-risk-soft: #fce6e8;
+
+  --color-hl: #ffe45c;
+
+  --radius-ctl: 4px;
+  --radius-box: 4px;
+  --shadow-lift: 0 1px 2px rgb(11 20 27 / 0.08), 0 10px 28px -14px rgb(11 20 27 / 0.35);
+  --shadow-pop: 0 2px 6px rgb(11 20 27 / 0.1), 0 24px 60px -20px rgb(11 20 27 / 0.45);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -39,57 +68,82 @@ body,
   height: 100%;
 }
 
+html {
+  scrollbar-color: var(--color-rule-strong) transparent;
+}
+
 body {
   margin: 0;
-  background: var(--color-bg);
-  color: var(--color-fg);
+  background: var(--color-ground);
+  color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  accent-color: var(--focus);
+  caret-color: var(--focus);
+}
+
+/* Focus, caret and form accents are ink in the host and ultramarine inside anything that is ProtocolIQ. */
+:root {
+  --focus: var(--color-ink);
+}
+.guest {
+  --focus: var(--color-guest);
+  accent-color: var(--focus);
+  caret-color: var(--focus);
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--color-accent) 35%, transparent);
+  background: color-mix(in oklab, var(--focus) 20%, transparent);
 }
 
-/* Visible focus for keyboard users only */
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-ctl);
 }
 
-.num {
+a {
+  text-underline-offset: 3px;
+}
+
+/* Identifiers, codes and URLs only. Clinical numbers stay in the text face with tabular figures. */
+.code {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font-size: 0.92em;
+}
+
+/* Label heads and stickers: the same grotesque, narrowed and set in capitals. */
+.caps {
+  font-stretch: 76%;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  font-weight: 750;
+}
+
+/* Tall-man lettering: the part of an exam name that changes what is done (WITH / WITHOUT contrast, ANGIO). */
+.tall {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-color: var(--color-rule-strong) transparent;
 }
 
 mark {
-  background: color-mix(in oklab, var(--color-accent) 28%, transparent);
-  color: var(--color-fg);
-  border-radius: 4px;
+  background: var(--color-hl);
+  color: var(--color-ink);
   padding: 0 2px;
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 45%, transparent);
+  border-radius: 2px;
 }
 
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 @keyframes fade {
   from {
     opacity: 0;
@@ -100,7 +154,7 @@ mark {
 }
 @keyframes slide-in {
   from {
-    transform: translateX(24px);
+    transform: translateX(20px);
     opacity: 0;
   }
   to {
@@ -110,7 +164,7 @@ mark {
 }
 @keyframes sheet-up {
   from {
-    transform: translateY(32px);
+    transform: translateY(24px);
     opacity: 0;
   }
   to {
@@ -126,24 +180,125 @@ mark {
     background-position: 400px 0;
   }
 }
+/* The one authored moment: an approval is printed like a label leaving the printer. */
+@keyframes print {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-6px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}
 
-.rise {
-  animation: rise 420ms var(--ease-out) both;
+/* Entrances: content rises a few pixels into place. --i staggers siblings. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
-.fade {
-  animation: fade 220ms ease-out both;
+/* Connectors in the Overview diagrams: dashes travel in the direction the data moves. */
+@keyframes flow {
+  to {
+    stroke-dashoffset: -24;
+  }
 }
-.slide-in {
-  animation: slide-in 280ms var(--ease-out) both;
+/* The proposal flow: a pulse runs the line from the click to the checked proposal, and each answer lights as
+   the pulse reaches the step that produces it. One 8-second loop; every part shares its clock. */
+@keyframes run-line {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  88% {
+    transform: translateX(880px);
+    opacity: 1;
+  }
+  92%,
+  100% {
+    transform: translateX(880px);
+    opacity: 0;
+  }
 }
-.sheet-up {
-  animation: sheet-up 300ms var(--ease-out) both;
+@keyframes lit-1 {
+  0%, 38% { opacity: 0.28; }
+  43%, 96% { opacity: 1; }
+  100% { opacity: 0.28; }
+}
+@keyframes lit-2 {
+  0%, 58% { opacity: 0.28; }
+  63%, 96% { opacity: 1; }
+  100% { opacity: 0.28; }
+}
+@keyframes lit-3 {
+  0%, 72% { opacity: 0.28; }
+  77%, 96% { opacity: 1; }
+  100% { opacity: 0.28; }
+}
+@keyframes lit-4 {
+  0%, 86% { opacity: 0.28; }
+  90%, 96% { opacity: 1; }
+  100% { opacity: 0.28; }
+}
+
+@utility fade {
+  animation: fade 180ms ease-out both;
+}
+@utility rise {
+  animation: rise 560ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+@utility row-in {
+  animation: fade 280ms ease-out both;
+  animation-delay: calc(var(--i, 0) * 24ms);
+}
+@utility page-in {
+  animation: fade 200ms ease-out both;
+}
+.flow {
+  stroke-dasharray: 5 7;
+  animation: flow 1.1s linear infinite;
+}
+.run-line {
+  animation: run-line 8s linear infinite;
+}
+.lit-1 { animation: lit-1 8s linear infinite; }
+.lit-2 { animation: lit-2 8s linear infinite; }
+.lit-3 { animation: lit-3 8s linear infinite; }
+.lit-4 { animation: lit-4 8s linear infinite; }
+
+/* Figures on the Overview page rise into place as they scroll into view. Where scroll timelines are not
+   supported they are simply there. */
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+}
+@utility slide-in {
+  animation: slide-in 220ms var(--ease-out) both;
+}
+@utility sheet-up {
+  animation: sheet-up 240ms var(--ease-out) both;
+}
+@utility print {
+  animation: print 420ms var(--ease-out) both;
 }
 .skeleton {
-  background: linear-gradient(90deg, var(--color-raised) 0px, var(--color-hover) 120px, var(--color-raised) 240px);
+  background: linear-gradient(90deg, var(--color-sunk) 0px, var(--color-panel) 120px, var(--color-sunk) 240px);
   background-size: 800px 100%;
   animation: shimmer 1.4s linear infinite;
-  border-radius: 10px;
+  border-radius: var(--radius-ctl);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -153,5 +308,16 @@ mark {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+  .reveal,
+  .flow,
+  .lit-1,
+  .lit-2,
+  .lit-3,
+  .lit-4 {
+    animation: none !important;
+  }
+  .run-line {
+    display: none;
   }
 }

@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+
 def age_years(birth: dt.date | None, today: dt.date) -> int | None:
     """Completed years of age (birthdays, not days / 365)."""
     if not birth:
@@ -145,6 +146,7 @@ class ContrastDecision(BaseModel):
     agent: ContrastAgent = "iodinated"
     decision: ContrastDecisionKind
     hits: list[RuleHit] = Field(default_factory=list)
+    emergent: bool = False  # a STAT order: the manual's emergency-setting passages apply
 
 
 class Phase(BaseModel):

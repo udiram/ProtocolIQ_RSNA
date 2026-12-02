@@ -10,6 +10,19 @@
         "main.py"
       ],
       "port": 8000
+    },
+    {
+      "name": "protocoliq-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "APP_PASSWORD=",
+        "PORT=8011",
+        "uv",
+        "run",
+        "python",
+        "main.py"
+      ],
+      "port": 8011
     }
   ]
 }

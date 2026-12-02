@@ -31,6 +31,7 @@ def test_pet_ct_still_out_of_scope():
     assert not is_ct("MRI brain, compare with prior CT")
 
 
+@pytest.mark.corpus
 def test_weight_picks_size_sibling():
     by_id = {p.id: p for p in load_protocols()}
     under = by_id["abd-pancreas-cancer-dual-energy-under-250-lbs"]
@@ -41,6 +42,7 @@ def test_weight_picks_size_sibling():
     assert [p.id for p in for_weight([over], None)] == [over.id]
 
 
+@pytest.mark.corpus
 def test_worklist_shape():
     cases = worklist.cases()
     assert len(cases) == 20
@@ -50,9 +52,10 @@ def test_worklist_shape():
     assert allergy["code"]["coding"][0]["code"] == "426722004"
 
 
+@pytest.mark.corpus
 def test_expected_protocol_is_retrieved():
     from protocoliq.engine.recommend import gather_candidates
 
-    for case, order in zip(worklist.cases(), worklist.orders()):
+    for case, order in zip(worklist.cases(), worklist.orders(), strict=True):
         _, protos, _ = gather_candidates(order, weight_lb=case["patient"]["weight_lb"])
         assert worklist.expected_ids(case) & {p.id for p in protos}, case["id"]
