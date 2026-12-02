@@ -583,7 +583,7 @@ async def saved_recommendation(oid: str):
 
 @app.get("/api/orders/{oid}/recommend")
 async def recommend_stream(oid: str, fresh: bool = False):
-    from protocoliq.engine.recommend import recommend  # imports anthropic lazily
+    from protocoliq.engine.recommend import recommend  # imports the model client lazily
 
     order = get_order(oid)
     patient = await run_in_threadpool(get_patient, order.patient_id)

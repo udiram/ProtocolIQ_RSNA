@@ -14,10 +14,8 @@ import json
 import re
 import threading
 
-import anthropic
-
-from protocoliq import config
-from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
+from protocoliq import config, llm
+from protocoliq.config import DATA_DIR
 from protocoliq.kb.uw_manual import UwProtocol, load_protocols, page_text
 
 CACHE = DATA_DIR / "scan_programs"
@@ -203,7 +201,7 @@ def cached(pid: str) -> dict | None:
         return None
 
 
-def extract(pid: str, client: anthropic.Anthropic | None = None) -> dict:
+def extract(pid: str, client: llm.Client | None = None) -> dict:
     hit = cached(pid)
     if hit:
         return hit
@@ -217,9 +215,9 @@ def extract(pid: str, client: anthropic.Anthropic | None = None) -> dict:
             raise KeyError(pid)
         pages = {pg: page_text(pg) for pg in range(proto.first_page, proto.last_page + 1)}
         body = "\n\n".join(f'<page number="{pg}">\n{t}\n</page>' for pg, t in pages.items())
-        client = client or anthropic.Anthropic()
+        client = client or llm.client()
         resp = client.messages.create(
-            model=ANTHROPIC_MODEL,
+            model=llm.MODEL,
             max_tokens=12000,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
             # the instructions are the same for every protocol; the pages after them are read once and saved to disk

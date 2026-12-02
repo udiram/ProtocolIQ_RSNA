@@ -1,4 +1,4 @@
-"""Grounded chat with Claude citations.
+"""Grounded chat with sentence-level citations.
 
 Two modes share one engine:
   * docs    - "Protocol library": questions about the UW/GE protocols, ACR Appropriateness Criteria
@@ -6,7 +6,7 @@ Two modes share one engine:
   * patient - questions about one patient: their FHIR record (problems, meds, allergies, kidney labs,
               imaging studies + reports, CT orders and ProtocolIQ proposals) plus the same sources.
 
-Retrieved passages go to Claude as plain-text documents with citations enabled, so every cited
+Retrieved passages go to the language model as plain-text documents with citations enabled, so every cited
 sentence comes back tied to the exact text it rests on. Events stream to the browser as they arrive.
 """
 
@@ -16,12 +16,10 @@ import re
 from collections.abc import Callable
 from functools import lru_cache
 
-import anthropic
 import pymupdf
 from rank_bm25 import BM25Okapi
 
-from protocoliq import config
-from protocoliq.config import ANTHROPIC_MODEL
+from protocoliq import config, llm
 from protocoliq.kb import contrast_manual
 from protocoliq.kb.acr import load_variants
 from protocoliq.kb.pdf import LOCK as PDF_LOCK
@@ -285,9 +283,9 @@ def _breakpoints(passages: list[Passage], stable: int) -> set[int]:
 
 
 def answer(question: str, history: list[dict], passages: list[Passage], system: str, emit: Emit,
-           client: anthropic.Anthropic | None = None, stable: int = 0) -> None:
+           client: llm.Client | None = None, stable: int = 0) -> None:
     """`stable`: how many leading passages stay the same for the whole conversation (the patient's record)."""
-    client = client or anthropic.Anthropic()
+    client = client or llm.client()
     emit("sources", {"passages": [p.model_dump() for p in passages]})
     docs = [_doc_block(p) for p in passages]
     for i in _breakpoints(passages, stable):
@@ -302,7 +300,7 @@ def answer(question: str, history: list[dict], passages: list[Passage], system: 
         msgs = [*turns, {"role": "user", "content": [*docs, {"type": "text", "text": question}]}]
 
     block = -1
-    with client.messages.stream(model=ANTHROPIC_MODEL, max_tokens=2500, output_config={"effort": "low"},
+    with client.messages.stream(model=llm.MODEL, max_tokens=2500, output_config={"effort": "low"},
                                 system=system, messages=msgs) as stream:
         for ev in stream:
             if ev.type == "content_block_start" and getattr(ev.content_block, "type", "") == "text":
@@ -322,4 +320,3 @@ def answer(question: str, history: list[dict], passages: list[Passage], system: 
     emit("done", {"usage": {"input": final.usage.input_tokens, "output": final.usage.output_tokens,
                             "cache_read": final.usage.cache_read_input_tokens or 0,
                             "cache_write": final.usage.cache_creation_input_tokens or 0}})
-

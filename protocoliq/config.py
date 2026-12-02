@@ -14,7 +14,6 @@ load_dotenv(ROOT / ".env")
 
 FHIR_BASE_URL = os.environ.get("FHIR_BASE_URL", "https://hackathon.siim.org/fhir").rstrip("/")
 SIIM_API_KEY = os.environ.get("SIIM_API_KEY", "")
-ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5-5")
 
 CORPUS_DIR = ROOT / os.environ.get("CORPUS_DIR", "corpus")  # source documents (gitignored)
 DATA_DIR = ROOT / "data"  # built index, extracted cards, FHIR snapshot (gitignored)

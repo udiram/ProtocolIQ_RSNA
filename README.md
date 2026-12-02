@@ -197,7 +197,8 @@ All settings are read from `.env` (see [`.env.example`](.env.example)):
 |---|---|---|
 | `SIIM_API_KEY` | yes | SIIM hackathon FHIR + DICOMweb access |
 | `FHIR_BASE_URL` | no | FHIR server (default: the SIIM hackathon server) |
-| Language-model key and model name | yes | Named in `.env.example` |
+| `LLM_API_KEY` | yes | Key for the language model |
+| `LLM_MODEL` | no | Which model to call (default in [`protocoliq/llm.py`](protocoliq/llm.py)) |
 | `APP_PASSWORD` | no | Require a team password to open the app |
 | `SESSION_SECRET` | no | Signs the login cookie (defaults to `APP_PASSWORD`) |
 | `PUBLIC_URL` | no | Base URL that CDS cards link back to |

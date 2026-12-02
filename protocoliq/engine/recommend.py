@@ -7,7 +7,7 @@
 Division of labour:
   * BM25 retrieval picks candidate ACR variants and UW protocols;
   * fixed rules decide contrast - the model only sees the result;
-  * Claude *chooses* among candidate passages and copies a verbatim quote for each choice;
+  * the language model *chooses* among candidate passages and copies a verbatim quote for each choice;
   * every number shown (ACR rating, GE protocol #, page) comes from the parsed sources;
   * engine.validate marks any field whose quote is not in its cited passage as unsupported.
 """
@@ -22,11 +22,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-import anthropic
 from pydantic import BaseModel
 
-from protocoliq import config
-from protocoliq.config import ANTHROPIC_MODEL, DATA_DIR
+from protocoliq import config, llm
+from protocoliq.config import DATA_DIR
 from protocoliq.engine.contrast_rules import (
     contrast_agent_for,
     evaluate_contrast,
@@ -267,7 +266,7 @@ def _xml(p: Passage) -> str:
 
 def cache_key(order: ImagingOrder, patient: PatientSummary) -> str:
     raw = json.dumps({
-        "v": PROMPT_VERSION, "m": ANTHROPIC_MODEL, "e": EFFORT, "text": order.text, "reason": order.reason,
+        "v": PROMPT_VERSION, "m": llm.MODEL, "e": EFFORT, "text": order.text, "reason": order.reason,
         "pid": patient.patient_id, "egfr": patient.egfr.model_dump(mode="json") if patient.egfr else None,
         "weight": patient.weight_kg, "priority": order.priority,
         "allergies": [a.substance for a in patient.allergies],
@@ -423,7 +422,7 @@ class _LiveEmitter:
 def recommend(
     order: ImagingOrder,
     patient: PatientSummary,
-    client: anthropic.Anthropic | None = None,
+    client: llm.Client | None = None,
     today: dt.date | None = None,
     emit: Emit | None = None,
     use_cache: bool = True,
@@ -437,7 +436,7 @@ def recommend(
         emit("stage", {"step": "cache", "label": "Loaded saved proposal"})
         return hit
 
-    client = client or anthropic.Anthropic()
+    client = client or llm.client()
     age = age_years(patient.birth_date, today)
     pediatric = age is not None and age < 18
 
@@ -471,7 +470,7 @@ def recommend(
     emit("stage", {"step": "model", "label": "Choosing exam and protocol, citing sources"})
     live = _LiveEmitter(order, patient, variants, protocols, today, emit, on_protocol)
     with client.beta.messages.stream(
-        model=ANTHROPIC_MODEL,
+        model=llm.MODEL,
         max_tokens=8000,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
