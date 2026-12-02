@@ -113,7 +113,7 @@ function Table({ f, loading, total, opened, onOpen }: { f: Filter; loading: bool
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <div className="mr-auto min-w-0">
             <h1 className="text-title font-extrabold tracking-[-0.02em]">Protocoling worklist</h1>
-            <p className="text-ui text-mute">CT orders waiting for a radiologist's protocol. Contrast safety is already checked on every record.</p>
+            <p className="text-ui text-mute">CT orders waiting for a radiologist's protocol. Contrast safety is already checked on every record. <a href="#/about" className="whitespace-nowrap font-semibold text-ink-2 underline decoration-rule-strong underline-offset-[3px] hover:text-ink">New here? Take the four-step tour</a></p>
           </div>
           <SearchInput value={f.q} onChange={f.setQ} placeholder="Search patient, exam or reason" label="Search orders" className="w-72 max-w-full" />
         </div>
@@ -205,8 +205,9 @@ function List({ f, oid, opened, onOpen }: { f: Filter; oid: string; opened: Set<
 
 /* ================================================================ the open order */
 
-function Workspace({ brief, position, onPrev, onNext, onBack, onChart, plugin }: {
+function Workspace({ brief, position, onPrev, onNext, onBack, onChart, plugin, setup }: {
   brief: Brief; position: string; onPrev: (() => void) | null; onNext: (() => void) | null; onBack: () => void; onChart: (pid: string) => void;
+  setup?: boolean;
   plugin: { cache: Map<string, RecResult>; setCache: (id: string, r: RecResult) => void; onBriefChange: (b: Brief) => void; onPassages: (p: Record<string, Passage>) => void };
 }) {
   const info = usePatientContrast(brief.order.patient_id);
@@ -215,10 +216,11 @@ function Workspace({ brief, position, onPrev, onNext, onBack, onChart, plugin }:
   return (
     <section className="flex min-w-0 flex-1 flex-col" aria-label="Open order">
       <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-rule bg-panel px-3 py-2.5 sm:px-5">
-        <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
         <IconButton label="Back to the worklist" onClick={onBack} className="-ml-1 lg:hidden"><ArrowLeft className="size-4" /></IconButton>
         <div className="min-w-0">
-          <div className="truncate text-lead font-extrabold tracking-[-0.015em]">{brief.patient?.name ?? "…"}</div>
+          {/* a phone has room for two lines of name: the patient is never cut to "Evander Lind…" */}
+          <div className="text-lead font-extrabold leading-tight tracking-[-0.015em] max-sm:line-clamp-2 sm:truncate">{brief.patient?.name ?? "…"}</div>
           <div className="truncate text-meta text-mute">
             {brief.patient?.age != null ? `${brief.patient.age} y · ${brief.patient.sex ?? ""}` : ""}
             {p?.birth_date ? ` · DOB ${p.birth_date}` : ""}
@@ -226,22 +228,22 @@ function Workspace({ brief, position, onPrev, onNext, onBack, onChart, plugin }:
         </div>
         </div>
         <div className="order-2 w-full min-[1440px]:order-none min-[1440px]:w-auto">{p ? <PatientFacts p={p} /> : <Skeleton className="h-9 w-64" />}</div>
-        <div className="order-3 ml-auto flex items-center gap-1 sm:order-1 min-[1440px]:order-none">
+        <div className="order-1 ml-auto flex shrink-0 items-center gap-1 min-[1440px]:order-none">
           <span className="mr-1 hidden whitespace-nowrap text-meta text-mute sm:inline">{position}</span>
           <IconButton label="Previous order (K)" onClick={onPrev ?? undefined} disabled={!onPrev}><ChevronUp className="size-4" /></IconButton>
           <IconButton label="Next order (J)" onClick={onNext ?? undefined} disabled={!onNext}><ChevronDown className="size-4" /></IconButton>
-          <Button size="sm" className="ml-2" onClick={() => onChart(brief.order.patient_id)}>Open chart</Button>
+          <Button size="sm" className="ml-2" onClick={() => onChart(brief.order.patient_id)}><span className="sm:hidden">Chart</span><span className="hidden sm:inline">Open chart</span></Button>
         </div>
       </div>
       <div className="min-h-0 flex-1 sm:p-3">
-        <PluginPanel key={brief.order.order_id} brief={brief} preContrast={info?.contrast ?? null} onNext={onNext} {...plugin} />
+        <PluginPanel key={brief.order.order_id} brief={brief} preContrast={info?.contrast ?? null} onNext={onNext} initialTab={setup ? "console" : "rec"} {...plugin} />
       </div>
     </section>
   );
 }
 
-export function Worklist({ briefs, loading, oid, opened, onOpen, onChart, cache, setCache, onBriefChange, onPassages }: {
-  briefs: Brief[]; loading: boolean; oid?: string; opened: Set<string>;
+export function Worklist({ briefs, loading, oid, setup, opened, onOpen, onChart, cache, setCache, onBriefChange, onPassages }: {
+  briefs: Brief[]; loading: boolean; oid?: string; setup?: boolean; opened: Set<string>;
   onOpen: (oid: string | null) => void; onChart: (pid: string) => void;
   cache: Map<string, RecResult>; setCache: (id: string, r: RecResult) => void; onBriefChange: (b: Brief) => void; onPassages: (p: Record<string, Passage>) => void;
 }) {
@@ -272,7 +274,7 @@ export function Worklist({ briefs, loading, oid, opened, onOpen, onChart, cache,
       {brief ? (
         <Workspace brief={brief} position={`${i + 1} of ${seq.length}`}
           onPrev={prev ? () => onOpen(prev.order.order_id) : null} onNext={next ? () => onOpen(next.order.order_id) : null}
-          onBack={() => onOpen(null)} onChart={onChart} plugin={{ cache, setCache, onBriefChange, onPassages }} />
+          onBack={() => onOpen(null)} onChart={onChart} setup={setup} plugin={{ cache, setCache, onBriefChange, onPassages }} />
       ) : (
         <div className="grid flex-1 place-items-center">
           {loading ? <Skeleton className="h-40 w-[min(520px,80%)]" /> : (

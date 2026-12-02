@@ -130,7 +130,7 @@ function groupLabel(raw: string): string {
 /** `noContrast`: the proposal is a non-contrast CT, so the manual's post-contrast series and injector program are left out. */
 /** What the technologist must know before touching the console: whether a radiologist has approved this setup,
  *  and any contrast finding on the record. A draft is a draft at the scanner too. */
-function SetupStatus({ approval, contrast }: { approval: ApprovalRecord | null; contrast: ContrastDecision | null }) {
+function SetupStatus({ approval, contrast, onProposal }: { approval: ApprovalRecord | null; contrast: ContrastDecision | null; onProposal?: () => void }) {
   const flagged = contrast && contrast.agent !== "none" ? contrast.hits.filter((h) => h.severity !== "info") : [];
   const tone = contrast?.decision === "high_risk" ? "risk" : "warn";
   const at = approval ? new Date(approval.at) : null;
@@ -140,7 +140,8 @@ function SetupStatus({ approval, contrast }: { approval: ApprovalRecord | null; 
       <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         {approval
           ? <><Flag tone="ok"><Check className="size-3" strokeWidth={3} aria-hidden />Approved</Flag><span className="font-semibold">Approved by {approval.approver || "the radiologist"}</span><span className="text-mute">{when}</span></>
-          : <><Flag tone="warn">Draft</Flag><span className="font-semibold">Not yet approved by a radiologist.</span><span className="text-ink-2">Do not scan from this setup until it is.</span></>}
+          : <><Flag tone="warn">Draft</Flag><span className="font-semibold">Not yet approved by a radiologist.</span><span className="text-ink-2">Do not scan from this setup until it is.</span>
+            {onProposal && <button type="button" onClick={onProposal} className="cursor-pointer font-semibold text-guest underline decoration-guest/30 underline-offset-[3px] hover:decoration-guest">Review and approve the proposal</button>}</>}
       </p>
       {flagged.length > 0 && (
         <ul className="mt-1.5 space-y-1">
@@ -153,8 +154,9 @@ function SetupStatus({ approval, contrast }: { approval: ApprovalRecord | null; 
   );
 }
 
-export function ScannerConsole({ protocol, noContrast = false, register, contrast = null, approval = null }: {
+export function ScannerConsole({ protocol, noContrast = false, register, contrast = null, approval = null, onProposal }: {
   protocol: ProtocolRef | null; noContrast?: boolean; register: (p: Passage) => void; contrast?: ContrastDecision | null; approval?: ApprovalRecord | null;
+  onProposal?: () => void;
 }) {
   const [prog, setProg] = useState<ScanProgram | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -249,7 +251,7 @@ export function ScannerConsole({ protocol, noContrast = false, register, contras
         <Button size="sm" onClick={() => setPagesOpen(true)} icon={<BookOpen className="size-3.5" />}>Protocol pages</Button>
       </div>
 
-      <SetupStatus approval={approval} contrast={contrast} />
+      <SetupStatus approval={approval} contrast={contrast} onProposal={onProposal} />
 
       {left.length > 0 && (
         <p className="border-b border-rule px-4 py-2 text-ink-2 sm:px-5" role="note">

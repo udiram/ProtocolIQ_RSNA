@@ -540,24 +540,52 @@ const NEW: [string, string][] = [
 ];
 
 /** Counts up to a number once it is known. Reduced motion shows the number at once. */
-function useCountUp(target: number | undefined, ms = 1100): number | null {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (target == null) return;
-    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const t0 = performance.now();
-    let raf = requestAnimationFrame(function tick(t) {
-      const p = still ? 1 : Math.min(1, (t - t0) / ms);
-      setV(Math.round(target * (1 - Math.pow(1 - p, 4))));
-      if (p < 1) raf = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [target, ms]);
-  return target == null ? null : v;
+// The numbers shown before the server answers. They are the real ones, checked against /api/about on
+// 2026-12-02 (which replaces them when it arrives), so the page never shows a placeholder or a number on its
+// way up to the true one.
+const KNOWN: AboutInfo = {
+  acr_topics: 210, acr_scenarios: 901, acr_ct_rows: 4703, uw_protocols: 167, uw_pages: 1290, contrast_rules: 11, orders: 40,
+  eval: { correct: 20, total: 20, cited: 20, median_seconds: 11.1, ran: "2026-12-02" },
+  cds_discovery: `${location.origin}/cds-services`, fhir_server: "https://hackathon.siim.org/fhir",
+};
+
+/** A short way through the product on cases that are already there: one per person, plus a wrong order caught. */
+const TOUR: { who: string; title: string; href: string; body: string }[] = [
+  { who: "Ordering clinician", title: "Place an order", href: "#/p/9545ef3d-5ccb-848d-b126-737ebf1f14c2/orders/new",
+    body: "A patient with acute kidney injury. Use the two example buttons: one order gets a contrast warning, the vague one is sent back for clarification." },
+  { who: "Radiologist", title: "Approve a high-risk order", href: "#/queue/wl-e10",
+    body: "A STAT bleed with eGFR 28. Read the three answers, open the cited page, tick the review box, then approve." },
+  { who: "Technologist", title: "Set up the scanner", href: "#/queue/wl-e10/setup",
+    body: "The same order as the console asks for it. It says Draft until a radiologist approves, and every value opens its manual page." },
+  { who: "Radiologist", title: "See a wrong order caught", href: "#/queue/demo-015",
+    body: "Lung screening ordered with contrast. ACR rates it 1 of 9, a different exam is proposed, and the button says it changes the order." },
+];
+
+function Tour() {
+  return (
+    <section aria-label="Guided tour" className="mt-10 border-2 border-ink">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
+        <h2 className="text-lead font-extrabold tracking-[-0.015em]">Try it in four steps</h2>
+        <span className="text-meta text-mute">About five minutes · synthetic patients · needs the team sign-in</span>
+      </div>
+      <ol className="grid sm:grid-cols-2 lg:grid-cols-4">
+        {TOUR.map((t, n) => (
+          <li key={t.href} className="border-b border-rule last:border-b-0 sm:border-r sm:even:border-r-0 sm:[&:nth-last-child(-n+2)]:border-b-0 lg:border-b-0 lg:even:border-r lg:last:border-r-0">
+            <a href={t.href} className="group flex h-full flex-col px-4 py-3.5 transition-colors hover:bg-panel">
+              <span className="caps text-meta text-mute">Step {n + 1} · {t.who}</span>
+              <span className="mt-1 font-bold text-ink">{t.title}</span>
+              <span className="mt-1 flex-1 text-ink-2">{t.body}</span>
+              <span className="mt-2.5 inline-flex items-center gap-1.5 font-semibold text-guest">Open <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden /></span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 function Fact({ value, suffix, label, i }: { value: number | undefined; suffix?: string; label: string; i: number }) {
-  const v = useCountUp(value);
+  const v = value ?? null;
   return (
     <div className="rise border-t-[1.5px] border-ink pt-2.5" style={{ "--i": 4 + i } as CSSProperties}>
       <dd className="text-[26px] font-extrabold leading-none tracking-[-0.03em]">{v == null ? "…" : v.toLocaleString()}{v != null && suffix}</dd>
@@ -567,7 +595,7 @@ function Fact({ value, suffix, label, i }: { value: number | undefined; suffix?:
 }
 
 export function About() {
-  const [info, setInfo] = useState<AboutInfo | null>(null);
+  const [info, setInfo] = useState<AboutInfo | null>(KNOWN);
   useEffect(() => { api.about().then(setInfo).catch(() => {}); }, []);
   const ev = info?.eval;
   const cases = ev?.total ?? 20;
@@ -601,6 +629,7 @@ export function About() {
             <Fact i={2} value={pages} label="pages of protocol manual, each one citable" />
             <Fact i={3} value={ev?.correct} suffix={ev ? ` of ${ev.total}` : undefined} label="development cases given the expected protocol" />
           </dl>
+          <Tour />
         </header>
 
         <Section id="problem" title="Protocoling a CT order means checking three sources by hand"

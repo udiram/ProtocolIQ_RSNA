@@ -324,6 +324,12 @@ function CdsCardView({ card, onApply }: { card: CdsCard; onApply: (exam: string)
   );
 }
 
+/** Two orders worth trying, both through the same CDS Hooks call an outside EHR would make. Nothing is saved until Sign. */
+const EXAMPLES: { label: string; exam: string; reason: string }[] = [
+  { label: "Suspected appendicitis, ordered without contrast", exam: "CT abdomen and pelvis without IV contrast", reason: "Right lower quadrant pain, fever, leukocytosis. Suspected appendicitis." },
+  { label: "A vague order", exam: "CT", reason: "pain" },
+];
+
 function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void; onSigned: (b: Brief) => void }) {
   const [exam, setExam] = useState("");
   const [reason, setReason] = useState("");
@@ -334,10 +340,11 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
   const isCt = /\bct[a-z]?\b/i.test(exam) && !/\b(pet|spect)\s*[/-]?\s*ct\b/i.test(exam);
 
   // Ask the CDS Hooks service once typing pauses. Only the answer to the latest draft is shown:
-  // a slower reply to an earlier draft is dropped.
+  // a slower reply to an earlier draft is dropped. It is asked as soon as the exam is a CT, with or without a
+  // reason: a missing body region, a too-general reason and a contrast risk are all worth saying early.
   useEffect(() => {
     setCards(null);
-    if (!isCt || reason.trim().length < 8) { setChecking(false); return; }
+    if (!isCt) { setChecking(false); return; }
     let current = true;
     const t = setTimeout(() => {
       setChecking(true);
@@ -370,6 +377,13 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
       </div>
       <div className="grid gap-x-6 gap-y-5 p-4 @3xl:grid-cols-2">
         <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span className="text-meta font-semibold text-mute">Try an example</span>
+            {EXAMPLES.map((x) => (
+              <button key={x.label} type="button" onClick={() => { setExam(x.exam); setReason(x.reason); }}
+                className="cursor-pointer rounded-ctl border border-rule-strong bg-sheet px-2 py-1 text-meta font-semibold text-ink-2 transition-colors hover:border-ink hover:text-ink">{x.label}</button>
+            ))}
+          </div>
           <label className="block">
             <Label>Exam</Label>
             <input list="ct-catalog" value={exam} onChange={(e) => setExam(e.target.value)} placeholder="Start typing, e.g. CT abdomen and pelvis" className={cx(inputCls, "mt-1 h-10")} />
@@ -383,13 +397,13 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
           {err && <p className="font-medium text-ink" role="alert"><Flag tone="risk" className="mr-2 align-[1px]">Error</Flag>{err}</p>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <Button variant="solid" onClick={sign} loading={busy} disabled={!isCt || !reason.trim()}>Sign order</Button>
-            <span className="text-meta text-mute">Signing writes a ServiceRequest to FHIR and sends it for protocoling.</span>
+            <span className="text-meta text-mute">{isCt && !reason.trim() ? "Add a reason for exam to sign." : "Signing writes a ServiceRequest to FHIR and sends it for protocoling."}</span>
           </div>
         </div>
         <div className="space-y-2">
           <Label>Decision support</Label>
           {checking && <p className="flex items-center gap-2 text-ink-2"><span className="size-2 animate-pulse rounded-full bg-guest" /> Asking ProtocolIQ…</p>}
-          {!checking && cards === null && <p className="text-mute">Advice appears here once you enter a CT exam and a reason.</p>}
+          {!checking && cards === null && <p className="text-mute">{!exam.trim() ? "Type an exam, or try an example. Advice appears as you type." : !isCt ? "ProtocolIQ checks CT orders only." : "Checking…"}</p>}
           {!checking && cards?.length === 0 && <p className="text-mute">No advice for this order.</p>}
           {cards?.map((c) => <CdsCardView key={c.uuid} card={c} onApply={(x) => setExam(x)} />)}
         </div>
@@ -398,10 +412,13 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
   );
 }
 
-function Orders({ pid, orders, openOrder, onOpenOrder, onSigned, onCancelled }: {
+function Orders({ pid, orders, openOrder, onOpenOrder, onSigned, onCancelled, compose }: {
   pid: string; orders: Brief[]; openOrder?: string; onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onCancelled: (oid: string) => void;
+  /** Arrived by a link that asks for the order form (the Overview's tour): open it. */
+  compose?: boolean;
 }) {
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(!!compose);
+  useEffect(() => { if (compose) setComposing(true); }, [compose]);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const cancel = async (oid: string) => {
@@ -447,8 +464,8 @@ function Orders({ pid, orders, openOrder, onOpenOrder, onSigned, onCancelled }: 
 
 /* ================================================================ chart */
 
-export function Chart({ pid, tab, onTab, orders, openOrder, onOpenOrder, onSigned, onCancelled, onPassages }: {
-  pid: string; tab: ChartTab; onTab: (t: ChartTab) => void; orders: Brief[]; openOrder?: string;
+export function Chart({ pid, tab, onTab, orders, openOrder, onOpenOrder, onSigned, onCancelled, onPassages, compose }: {
+  pid: string; tab: ChartTab; onTab: (t: ChartTab) => void; orders: Brief[]; openOrder?: string; compose?: boolean;
   onOpenOrder: (oid: string) => void; onSigned: (b: Brief) => void; onCancelled: (oid: string) => void; onPassages: (p: Record<string, Passage>) => void;
 }) {
   const [data, setData] = useState<PatientResponse | null>(null);
@@ -478,7 +495,7 @@ export function Chart({ pid, tab, onTab, orders, openOrder, onOpenOrder, onSigne
         {tab === "summary" && <Summary data={data} labs={labs} orders={orders} onOpenOrder={onOpenOrder} onTab={onTab} />}
         {tab === "results" && <Results labs={labs} />}
         {tab === "imaging" && <Imaging data={data} />}
-        {tab === "orders" && <Orders pid={pid} orders={orders} openOrder={openOrder} onOpenOrder={onOpenOrder} onSigned={onSigned} onCancelled={onCancelled} />}
+        {tab === "orders" && <Orders pid={pid} orders={orders} openOrder={openOrder} onOpenOrder={onOpenOrder} onSigned={onSigned} onCancelled={onCancelled} compose={compose} />}
         {tab === "ask" && (
           <Card className="mx-auto max-w-[860px] p-4 sm:p-5">
             <Chat

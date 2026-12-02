@@ -19,23 +19,26 @@ import { PassagesContext, SourceDrawer } from "./Source";
 import { Button, Flag, SourceContext, cx, inputCls, toneText, type SourceRequest } from "./ui";
 
 type Route =
-  | { view: "queue"; oid?: string }
+  | { view: "queue"; oid?: string; setup?: boolean }
   | { view: "patients" }
   | { view: "library" }
   | { view: "about" }
-  | { view: "chart"; pid: string; tab: ChartTab; oid?: string };
+  | { view: "chart"; pid: string; tab: ChartTab; oid?: string; compose?: boolean };
 
 function parse(): Route {
   const h = decodeURIComponent(location.hash.replace(/^#/, ""));
-  let m = h.match(/^\/p\/([^/]+)\/orders\/(.+)$/);
+  // "#/p/<patient>/orders/new" opens the order form, "#/queue/<order>/setup" the scanner setup: the Overview's tour links
+  let m = h.match(/^\/p\/([^/]+)\/orders\/new$/);
+  if (m) return { view: "chart", pid: m[1], tab: "orders", compose: true };
+  m = h.match(/^\/p\/([^/]+)\/orders\/(.+)$/);
   if (m) return { view: "chart", pid: m[1], tab: "orders", oid: m[2] };
   if (h === "/library") return { view: "library" };
   if (h === "/about") return { view: "about" };
   if (h === "/patients") return { view: "patients" };
   m = h.match(/^\/p\/([^/]+)(?:\/(summary|results|imaging|orders|ask))?$/);
   if (m) return { view: "chart", pid: m[1], tab: (m[2] as ChartTab) ?? "summary" };
-  m = h.match(/^\/(?:order|queue)\/(.+)$/);
-  if (m) return { view: "queue", oid: m[1] };
+  m = h.match(/^\/(?:order|queue)\/([^/]+)(\/setup)?$/);
+  if (m) return { view: "queue", oid: m[1], setup: !!m[2] };
   return { view: "queue" };
 }
 
@@ -267,12 +270,12 @@ export default function App() {
               {route.view === "about" && <About />}
               {route.view === "patients" && <Patients patients={census} onPick={openChart} />}
               {route.view === "queue" && (
-                <Worklist briefs={briefs} loading={loading} oid={route.oid} opened={opened}
+                <Worklist briefs={briefs} loading={loading} oid={route.oid} setup={route.setup} opened={opened}
                   onOpen={(o) => go({ view: "queue", oid: o ?? undefined })} onChart={openChart}
                   cache={cache.current} setCache={setCache} onBriefChange={updateBrief} onPassages={addPassages} />
               )}
               {route.view === "chart" && (
-                <Chart pid={route.pid} tab={route.tab} orders={patientOrders} openOrder={oid}
+                <Chart pid={route.pid} tab={route.tab} compose={route.compose} orders={patientOrders} openOrder={oid}
                   onTab={(t) => go({ view: "chart", pid: route.pid, tab: t })}
                   onPassages={addPassages}
                   onOpenOrder={(o) => go({ view: "chart", pid: route.pid, tab: "orders", oid: o })}

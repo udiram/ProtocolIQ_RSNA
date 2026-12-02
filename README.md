@@ -74,17 +74,21 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 </tr>
 </table>
 
-- **Order entry with CDS Hooks.** Typing a CT order calls ProtocolIQ's `order-select` service and shows its card.
-  *Sign order* writes a `ServiceRequest` to FHIR and opens the plugin.
+- **Order entry with CDS Hooks.** As soon as a CT exam is typed, the form calls ProtocolIQ's `order-select` service and
+  shows its card (two example orders are one click away). *Sign order* writes a `ServiceRequest` to FHIR and opens the
+  plugin.
 - **Live proposal.** Exam → contrast → protocol → phases stream in; one line up top says whether anything needs a
-  decision, and the evidence opens beside each answer with the real PDF page highlighted.
+  decision, and the evidence opens beside each answer with the real PDF page highlighted. Once approved, the proposal
+  leads straight to *Scanner setup*.
 - **Patient chart.** Banner (allergies, eGFR, metformin, dialysis, AKI), summary, eGFR/creatinine trends, imaging and orders.
 - **DICOM viewer.** SIIM DICOMweb studies with real-unit window/level, CT presets, cine and the matched report
   (including PDF reports stored inside DICOM objects).
 - **Ask ProtocolIQ** per patient, and a **protocol library** chat across all UW protocols. Answers cite the FHIR record
   and the three sources sentence by sentence; every number opens the exact passage.
-- **Overview page** (`#/about`) with live corpus counts and the latest eval result. It opens without signing in;
-  everything else sits behind the team password when `APP_PASSWORD` is set.
+- **Overview page** (`#/about`) with live corpus counts, the latest eval result and a four-step guided tour that opens
+  real cases. It opens without signing in; everything else sits behind the team password when `APP_PASSWORD` is set.
+  Deep links such as `#/queue/<order>/setup` (scanner setup) and `#/p/<patient>/orders/new` (order form) work anywhere.
+- **Works on a phone.** The plugin scrolls as one panel with its tabs pinned.
 
 The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering every
 contrast pathway: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale

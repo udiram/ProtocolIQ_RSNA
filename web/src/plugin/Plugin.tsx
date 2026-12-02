@@ -20,8 +20,10 @@ export function PIQLogo({ size = 22 }: { size?: number }) {
 }
 
 export function PluginPanel({
-  brief, preContrast, cache, setCache, onBriefChange, onPassages, onClose, onNext, docked,
+  brief, preContrast, cache, setCache, onBriefChange, onPassages, onClose, onNext, docked, initialTab = "rec",
 }: {
+  /** Which view to open on: the tour links straight to the scanner setup. */
+  initialTab?: "rec" | "console";
   brief: Brief;
   preContrast: ContrastDecision | null;
   cache: Map<string, RecResult>;
@@ -33,7 +35,7 @@ export function PluginPanel({
   /** Docked beside a chart: a full-height side panel with a close button. */
   docked?: boolean;
 }) {
-  const [tab, setTab] = useState<"rec" | "console">("rec");
+  const [tab, setTab] = useState<"rec" | "console">(initialTab);
   const [protocol, setProtocol] = useState<ProtocolRef | null>(cache.get(brief.order.order_id)?.recommendation.protocol.value ?? null);
   const onProtocol = useCallback((p: ProtocolRef | null) => setProtocol(p), []);
   // the scanner setup follows the proposal's contrast answer, not everything the UW protocol can do
@@ -59,7 +61,7 @@ export function PluginPanel({
 
   return (
     <aside ref={root} aria-label="ProtocolIQ plugin"
-      className={cx("guest flex flex-col bg-sheet", docked
+      className={cx("guest flex flex-col bg-sheet max-sm:overflow-y-auto", docked
         ? "h-full border-l border-rule-strong shadow-pop lg:shadow-lift"
         // in the worklist the sheet is as tall as what it says: a clean proposal is a short label on the bench
         : "h-full border-rule-strong shadow-lift sm:h-auto sm:max-h-full sm:rounded-box sm:border")}>
@@ -88,17 +90,17 @@ export function PluginPanel({
             </div>
             {onClose && <IconButton label="Close ProtocolIQ" onClick={onClose}><X className="size-4" /></IconButton>}
           </div>
-          <div className="mt-1.5">{tabs}</div>
         </header>
       )}
+      {!wide && <div className="sticky top-0 z-20 -mb-px mt-1.5 shrink-0 border-b border-rule bg-sheet px-4 sm:px-5">{tabs}</div>}
       {/* Both stay mounted so the live run keeps streaming while you look at the console.
           Each has its own scroller, so switching tabs never lands you halfway down the other one. */}
       {(["rec", "console"] as const).map((k) => (
         <div key={k} role="tabpanel" aria-label={k === "rec" ? "Proposal" : "Scanner setup"}
-          className={cx("scroll-thin min-h-0 overflow-y-auto border-t border-rule", docked ? "flex-1" : "flex-1 sm:flex-initial", tab !== k && "hidden")}>
+          className={cx("scroll-thin min-h-0 overflow-y-auto border-t border-rule max-sm:flex-none max-sm:overflow-visible", docked ? "flex-1" : "flex-1 sm:flex-initial", tab !== k && "hidden")}>
           {k === "rec"
-            ? <Recommendation key={brief.order.order_id} brief={brief} preContrast={preContrast} cache={cache} setCache={setCache} onBriefChange={onBriefChange} onProtocol={onProtocol} onContrast={onContrast} onNext={onNext} />
-            : <ScannerConsole protocol={protocol} noContrast={noContrast} register={register} contrast={contrast} approval={brief.status === "approved" ? brief.approval : null} />}
+            ? <Recommendation key={brief.order.order_id} brief={brief} preContrast={preContrast} cache={cache} setCache={setCache} onBriefChange={onBriefChange} onProtocol={onProtocol} onContrast={onContrast} onNext={onNext} onSetup={protocol ? () => setTab("console") : undefined} />
+            : <ScannerConsole protocol={protocol} noContrast={noContrast} register={register} contrast={contrast} approval={brief.status === "approved" ? brief.approval : null} onProposal={() => setTab("rec")} />}
         </div>
       ))}
     </aside>

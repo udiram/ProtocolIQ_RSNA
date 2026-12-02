@@ -2,7 +2,7 @@
 // needs a decision, then the three answers as short rows, then Approve. Evidence, the cited page and the model's
 // reasoning stay closed until asked for; only an answer that is flagged opens on its own. A wide panel shows the
 // cited page beside the evidence, a narrow (docked) one opens pages in the drawer.
-import { ArrowRight, BadgeCheck, Check, ChevronDown, Loader2, Pencil, RotateCcw, Undo2 } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, ChevronDown, Loader2, MonitorCog, Pencil, RotateCcw, Undo2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   api, ApiError, streamRecommendation, type AcrBrief, type ApprovalRecord, type Brief, type ContrastDecision, type Partial, type Phase, type ProtocolRef, type RecResult,
@@ -252,8 +252,10 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
 /* ---------------------------------------------------------------- component */
 
 export function Recommendation({
-  brief, preContrast, cache, setCache, onBriefChange, onProtocol, onContrast, onNext,
+  brief, preContrast, cache, setCache, onBriefChange, onProtocol, onContrast, onNext, onSetup,
 }: {
+  /** Opens the scanner setup for the chosen protocol: the next step once a protocol is approved. */
+  onSetup?: () => void;
   brief: Brief;
   preContrast: ContrastDecision | null; // iodinated check from the chart, before any proposal
   cache: Map<string, RecResult>;
@@ -519,7 +521,10 @@ export function Recommendation({
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           <ProtocolLabel brief={brief} approval={approved} />
           <div className="flex flex-[1_1_240px] items-center justify-between gap-6">
-            {onNext ? <Button variant="primary" size="lg" onClick={onNext} icon={<ArrowRight className="size-4" />}>Next order</Button> : <span />}
+            <span className="flex flex-wrap items-center gap-2.5">
+              {onNext && <Button variant="primary" size="lg" onClick={onNext} icon={<ArrowRight className="size-4" />}>Next order</Button>}
+              {onSetup && approved.protocol && <Button size="lg" onClick={onSetup} icon={<MonitorCog className="size-4" />}>Scanner setup</Button>}
+            </span>
             <Button variant="ghost" size="sm" icon={<Undo2 className="size-3.5" />} onClick={async () => {
               setError(null);
               try { await api.unapprove(id); onBriefChange({ ...brief, status: "pending", approval: null }); }
@@ -555,7 +560,9 @@ export function Recommendation({
     setOpen(next);
     if (next == null) return;
     requestAnimationFrame(() => {
-      const scroller = root.current?.parentElement, region = document.getElementById("answer-evidence");
+      // the panel scrolls on its own, except on a phone, where the whole plugin is the scroller
+      const panel = root.current?.parentElement, region = document.getElementById("answer-evidence");
+      const scroller = panel && panel.scrollHeight > panel.clientHeight + 1 ? panel : panel?.closest("aside");
       if (!scroller || !region) return;
       const s = scroller.getBoundingClientRect(), r = region.getBoundingClientRect();
       const showing = s.bottom - (bar.current?.offsetHeight ?? 0) - r.top;
