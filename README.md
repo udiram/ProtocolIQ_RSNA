@@ -13,9 +13,9 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 ![FHIR R5](https://img.shields.io/badge/HL7%20FHIR-R5-E44D26)
 ![CDS Hooks 2.0](https://img.shields.io/badge/CDS%20Hooks-2.0-1b2fcb)
 ![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
-![Eval 20/20](https://img.shields.io/badge/answer--key%20eval-20%2F20-136c3c)
+![Development answer key 20/20](https://img.shields.io/badge/dev%20answer%20key-20%2F20-136c3c)
 
-[Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
+**[Open the live Overview](https://protocoliq-production-fc66474e.up.railway.app/#/about)** · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
 
 ![ProtocolIQ proposing a protocol for a high-risk contrast order, with the cited ACR Contrast Manual page beside the rule that fired](docs/screenshots/high-risk.png)
 
@@ -25,30 +25,30 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 
 ## The problem
 
-Before any CT is scanned, a radiologist settles three things for every order:
+Before a CT is scanned, someone (usually a radiologist) has to settle three things for each order:
 
 1. **Is this the right exam** for the indication?
 2. **Is IV contrast safe** for this patient, given their kidneys, allergies and medications?
 3. **Which scanner protocol** should run, with what settings?
 
-Today that is done by hand, one order at a time, from appropriateness guidelines, the chart, and a protocol manual of
-more than a thousand pages, usually in the middle of a reading list.
+In many departments this is still largely manual: one order at a time, checked against appropriateness guidelines, the
+chart, and a protocol manual of more than a thousand pages, often between reads.
 
 ## What ProtocolIQ does
 
 ProtocolIQ is a **plugin that sits inside the EHR**. As each CT order arrives it drafts all three answers, shows the
-source page behind every value, and leaves the decision with the radiologist. Each question is answered from its own
+source page behind each answer, and leaves the decision with the radiologist. Each question is answered from its own
 source, in its own way:
 
 | Question | Source | How it is decided |
 |---|---|---|
 | **Right exam?** | ACR Appropriateness Criteria rating tables (210 adult topics, ~900 scenarios with a CT option) | BM25 retrieval, then a language model picks the scenario and the best-rated **CT** exam and quotes the rating row |
 | **Contrast safe?** | ACR Manual on Contrast Media (2026) | **Fixed rules, no model**: eGFR bands, AKI, dialysis, metformin, prior reactions, and the order's priority. Each rule quotes its manual page |
-| **Which protocol?** | UW/GE CT Protocols, Revolution Apex Elite v11 | The model picks the UW protocol (including the size variant); a second pass turns its pages into a **scanner-console program** with every value tied to its page |
+| **Which protocol?** | UW/GE CT Protocols, Revolution Apex Elite v11 | The model picks the UW protocol (including the size variant); a second pass turns its pages into a **scanner-console program**, each value linked to the page it was read from |
 
-Every quote and value is checked against the page it cites (the check proves the citation, not the clinical choice).
-Anything that cannot be found there is flagged in the UI. The radiologist approves or edits, and the approval is
-written back to the order in FHIR.
+Each quoted passage is checked against the page it cites, and anything whose quote cannot be found there is flagged in
+the UI rather than hidden. That check proves the citation, not the clinical choice: the radiologist reviews, approves or
+edits, and the approval is written back to the order in FHIR.
 
 ### Who gets what
 
@@ -56,7 +56,7 @@ written back to the order in FHIR.
 |---|---|---|
 | **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, a better CT if ACR calls one usually appropriate (rated 7–9, one-click change), and any contrast risk on the record |
 | **Radiologist** | The protocoling worklist, with ProtocolIQ docked beside it | Exam, contrast decision and protocol in about ten seconds, each with its evidence; approve or edit, then `J` / `K` to the next order |
-| **CT technologist** | The *Scanner setup* tab and the protocol library | The approved protocol in the order the console asks for it, every value linked to its manual page |
+| **CT technologist** | The *Scanner setup* tab and the protocol library | The approved protocol in the order the console asks for it, each value linked to the manual page it was read from |
 
 ## A tour of the demo
 
@@ -70,7 +70,7 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 </tr>
 <tr>
 <td><b>Protocoling worklist.</b> Every CT order awaiting a protocol, most urgent first, with the contrast check already run on each record. Filter to STAT, high risk, or needs attention.</td>
-<td><b>Scanner setup.</b> The chosen protocol as a guided console walkthrough: scout, series, timing, kV/mA, recons and reformats, each value cited to its page.</td>
+<td><b>Scanner setup.</b> The chosen protocol as a guided console walkthrough: scout, series, timing, kV/mA, recons and reformats, each value linked to the page it was read from.</td>
 </tr>
 </table>
 
@@ -84,14 +84,14 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 - **DICOM viewer.** SIIM DICOMweb studies with real-unit window/level, CT presets, cine and the matched report
   (including PDF reports stored inside DICOM objects).
 - **Ask ProtocolIQ** per patient, and a **protocol library** chat across all UW protocols. Answers cite the FHIR record
-  and the three sources sentence by sentence; every number opens the exact passage.
+  and the three sources sentence by sentence; each citation opens the passage it rests on.
 - **Overview page** (`#/about`) with live corpus counts, the latest eval result and a four-step guided tour that opens
   real cases. It opens without signing in; everything else sits behind the team password when `APP_PASSWORD` is set.
   Deep links such as `#/queue/<order>/setup` (scanner setup) and `#/p/<patient>/orders/new` (order form) work anywhere.
 - **Works on a phone.** The plugin scrolls as one panel with its tabs pinned.
 
-The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering every
-contrast pathway: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale
+The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering the contrast
+pathways the rules handle: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale
 labs, and non-contrast. [`protocoliq/fhir/seed.py`](protocoliq/fhir/seed.py) adds those records to existing synthetic
 patients on start, since the hackathon server wipes uploads nightly.
 
@@ -165,15 +165,19 @@ It reads **FHIR R5** (patients, labs, allergies, medications, conditions), write
 ([`protocoliq/worklist_20.json`](protocoliq/worklist_20.json): real exam names and reason-for-exam wording, synthetic
 patients) live against its answer key.
 
-| Metric | Result (Dec 1, 2026) |
+| Metric | Result (Dec 2, 2026) |
 |---|---|
 | Expected UW protocol chosen, including size variant (e.g. Dual Energy under / over 250 lbs) | **20 / 20** |
-| Protocol citation verified on its page | 20 / 20 |
-| Matched to an ACR scenario | 20 / 20 |
-| Median time per order | ~12 s |
+| Protocol citation found on its page | 20 / 20 |
+| Matched to an ACR exam | 20 / 20 |
+| Median time per order | 11.1 s |
 
-Separately, all 40 demo orders were run on the deployed site: every one completed, in about 10 seconds each. Full
-per-case results are in [`eval/results.json`](eval/results.json).
+> [!IMPORTANT]
+> This is a **development answer key**, not a clinical validation. The 20 cases were written and used while the system was
+> being built, so the result shows the pipeline reaches the intended protocol on known cases; it does not measure accuracy
+> on unseen orders, and no radiologist-reviewed prospective evaluation has been done.
+
+Full per-case results are in [`eval/results.json`](eval/results.json).
 
 ```bash
 uv run python -m eval.run_eval
@@ -238,7 +242,8 @@ uv run ruff check .      # Python lint
 cd web && npm run dev    # Vite dev server; proxies /api and /cds-services to PIQ_API (default http://localhost:8620)
 ```
 
-Tests marked `corpus` need the source documents and are skipped automatically without them, which is how CI runs
+With the source documents in `corpus/` the whole suite runs (125 tests). Tests marked `corpus` read those documents and
+skip themselves without them, so a fresh clone and CI run the other 75
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml): ruff, pytest, web lint and build).
 
 **Offline snapshot.** `uv run python -m protocoliq.snapshot` re-seeds the worklist and saves every demo patient's record,
@@ -268,6 +273,7 @@ ProtocolIQ_RSNA/
 │   ├── fhir/                    FHIR client (with snapshot fallback), patient summary, seed data
 │   ├── imaging.py               DICOMweb studies, series, real-unit pixels, PDF reports
 │   ├── chat.py                  grounded chat with sentence-level citations
+│   ├── llm.py                   the one module that talks to the language model
 │   ├── siim.py                  one gate for every SIIM request (concurrency, rate limit, retries)
 │   ├── snapshot.py              offline snapshot of records, images and proposals
 │   ├── worklist.py              the 20-case worklist and its answer key
@@ -278,6 +284,7 @@ ProtocolIQ_RSNA/
 │   ├── plugin/                  ProtocolIQ: live proposal, scanner setup
 │   ├── viewer/                  DICOM study browser and viewer
 │   ├── chat/                    grounded chat
+│   ├── Source.tsx               evidence viewer (cited PDF page, highlighted quote)
 │   └── About.tsx                overview page
 ├── tests/                       pytest suite
 ├── eval/                        answer-key eval and latest results
