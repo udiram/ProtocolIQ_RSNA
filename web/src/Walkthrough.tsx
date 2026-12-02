@@ -30,22 +30,40 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState(false);
   const [ended, setEnded] = useState(false);
+  const [playerVisible, setPlayerVisible] = useState(false);
   useEffect(() => {
-    const modal = dialog.current, video = player.current;
+    const modal = dialog.current;
     const previous = document.activeElement as HTMLElement | null;
-    let alive = true;
     if (modal && !modal.open) modal.showModal();
-    // Set both properties before play: iOS checks the initial media state.
-    if (video) { video.defaultMuted = welcome; video.muted = welcome; }
-    video?.play().catch(() => { if (alive) setBlocked(true); });
-    return () => { alive = false; video?.pause(); modal?.close(); if (previous?.isConnected) previous.focus(); };
+    // A video mounted inside a still-hidden dialog can start audio before iOS
+    // creates its visible video layer. Mount it only after the open dialog paints.
+    const frame = requestAnimationFrame(() => setPlayerVisible(true));
+    return () => { cancelAnimationFrame(frame); player.current?.pause(); modal?.close(); if (previous?.isConnected) previous.focus(); };
   }, [welcome]);
+  useEffect(() => {
+    const video = player.current;
+    if (!playerVisible || !video) return;
+    let alive = true;
+    video.defaultMuted = welcome; video.muted = welcome;
+    const play = () => { if (alive) video.play().catch(() => { if (alive) setBlocked(true); }); };
+    const firstFrame = () => {
+      // Explicitly present a decoded frame before starting the clock. This also
+      // avoids WebKit's audio-only start that otherwise recovers only after a seek.
+      if (video.currentTime < 0.02) {
+        video.addEventListener("seeked", play, { once: true });
+        video.currentTime = 0.04;
+      } else play();
+    };
+    if (video.readyState >= 2) firstFrame();
+    else video.addEventListener("loadeddata", firstFrame, { once: true });
+    return () => { alive = false; video.removeEventListener("loadeddata", firstFrame); video.removeEventListener("seeked", play); video.pause(); };
+  }, [playerVisible, welcome]);
   const playWithSound = () => {
     const video = player.current;
     if (!video) return;
     if (error) { setError(false); video.load(); }
     // Autoplay starts muted; the explicit gesture restarts the narration so no opening words are missed.
-    if (welcome && muted && video.readyState >= 1) video.currentTime = 0;
+    if (welcome && muted && video.readyState >= 1) video.currentTime = 0.04;
     if (video.volume === 0) video.volume = 1;
     video.muted = false; setMuted(false);
     video.play().catch(() => setBlocked(true));
@@ -60,12 +78,12 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
         <button autoFocus onClick={onClose} aria-label="Close walkthrough" title="Close walkthrough" className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-ctl px-3 text-ui font-semibold text-ink-2 hover:bg-hover">{welcome && "Skip"}<X className="size-5" aria-hidden /></button>
       </header>
       <div className="relative bg-ink">
-        <video ref={player} src={VIDEO} poster={POSTER} controls playsInline autoPlay muted={muted} preload="auto" aria-label="ProtocolIQ narrated product walkthrough, with captions included in the video" className="aspect-video max-h-[max(160px,calc(100dvh-260px))] w-full object-contain"
+        {playerVisible ? <video ref={player} src={VIDEO} poster={POSTER} controls playsInline muted={muted} preload="auto" aria-label="ProtocolIQ narrated product walkthrough, with captions included in the video" className="block aspect-video max-h-[max(160px,calc(100dvh-260px))] w-full object-contain"
           onLoadedData={() => setError(false)} onCanPlay={() => setError(false)}
           onPlay={() => { setError(false); setBlocked(false); setEnded(false); }} onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
           onError={(e) => { if (e.target === e.currentTarget && e.currentTarget.error && e.currentTarget.error.code !== 1) setError(true); }} onEnded={() => { setEnded(true); rememberWalkthrough(); }}>
           Your browser cannot play this video. <a href={DOWNLOAD}>Download the walkthrough</a>.
-        </video>
+        </video> : <img src={POSTER} alt="ProtocolIQ walkthrough" className="aspect-video w-full object-contain" />}
         {error && <div role="alert" className="flex flex-col items-center justify-center gap-3 bg-ink px-6 py-4 text-center text-white">
           <p className="text-ui">Tap play to try again, or watch in your browser’s video player.</p>
           <Button variant="outline" onClick={playWithSound}>Try the video again</Button>
