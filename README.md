@@ -6,6 +6,7 @@
 
 RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 
+[![CI](https://github.com/udiram/ProtocolIQ_RSNA/actions/workflows/ci.yml/badge.svg)](https://github.com/udiram/ProtocolIQ_RSNA/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
