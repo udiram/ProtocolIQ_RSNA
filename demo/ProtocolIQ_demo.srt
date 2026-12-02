@@ -1,0 +1,391 @@
+1
+00:00:01,070 --> 00:00:03,870
+This is ProtocolIQ:
+
+2
+00:00:03,870 --> 00:00:08,930
+CT protocoling that runs inside the EHR, from the order to the scanner.
+
+3
+00:00:08,930 --> 00:00:13,310
+Before any CT is scanned, someone has to settle three things.
+
+4
+00:00:13,310 --> 00:00:14,930
+Is this the right exam?
+
+5
+00:00:14,930 --> 00:00:17,690
+Is IV contrast safe for this patient?
+
+6
+00:00:17,690 --> 00:00:20,250
+And which scanner protocol should run?
+
+7
+00:00:20,250 --> 00:00:23,510
+Protocoling often means checking the ACR guidelines,
+
+8
+00:00:23,510 --> 00:00:28,170
+the contrast manual, and a protocol book over a thousand pages long.
+
+9
+00:00:28,170 --> 00:00:31,350
+ProtocolIQ brings those checks into one workflow,
+
+10
+00:00:31,350 --> 00:00:36,650
+drafts the three answers, and shows the page behind each sourced recommendation.
+
+11
+00:00:36,650 --> 00:00:42,430
+This is Cedar, a demo EHR, with forty CT orders for synthetic patients read from the
+
+12
+00:00:42,430 --> 00:00:43,850
+SIIM FHIR server.
+
+13
+00:00:45,310 --> 00:00:48,290
+ProtocolIQ lives inside it as a plugin.
+
+14
+00:00:48,290 --> 00:00:52,450
+The worklist is sorted by urgency, with contrast safety checked against each
+
+15
+00:00:52,450 --> 00:00:53,130
+patient's record.
+
+16
+00:00:53,130 --> 00:00:58,550
+The high-risk filter brings the orders needing extra review into view before anyone
+
+17
+00:00:58,550 --> 00:01:00,550
+opens them.
+
+18
+00:01:00,550 --> 00:01:02,510
+Let's open one.
+
+19
+00:01:02,510 --> 00:01:07,010
+Evander Lindqvist is eighty-two, admitted with a lower GI bleed.
+
+20
+00:01:07,010 --> 00:01:10,350
+His eGFR is twenty-eight, and he takes metformin.
+
+21
+00:01:10,350 --> 00:01:12,370
+I'll run the proposal live.
+
+22
+00:01:12,370 --> 00:01:15,530
+The panel works through the exam, contrast safety,
+
+23
+00:01:15,530 --> 00:01:19,370
+and the scanner protocol, showing progress as the answer is prepared.
+
+24
+00:01:19,370 --> 00:01:23,110
+Seconds later, the panel leads with the decision that needs attention:
+
+25
+00:01:23,830 --> 00:01:24,930
+contrast is high risk.
+
+26
+00:01:25,930 --> 00:01:30,030
+The quote check tells us which passages were found on their cited pages.
+
+27
+00:01:30,030 --> 00:01:33,790
+That verifies the citation, not the clinical choice.
+
+28
+00:01:33,790 --> 00:01:36,550
+The supporting rationale is one click away.
+
+29
+00:01:36,550 --> 00:01:41,030
+The main view keeps the recommendation and the decision in front of you.
+
+30
+00:01:41,030 --> 00:01:42,510
+Right exam?
+
+31
+00:01:42,510 --> 00:01:45,990
+ACR rates this CT angiogram eight out of nine for this scenario,
+
+32
+00:01:45,990 --> 00:01:48,530
+so the order stands as written.
+
+33
+00:01:48,530 --> 00:01:49,010
+Contrast safe?
+
+34
+00:01:49,010 --> 00:01:52,610
+This answer doesn't come from a language model at all.
+
+35
+00:01:52,610 --> 00:01:57,470
+It comes from fixed rules taken from the ACR Manual on Contrast Media.
+
+36
+00:01:57,470 --> 00:02:00,950
+For this patient, the panel flags renal precautions,
+
+37
+00:02:00,950 --> 00:02:03,150
+emergency context, and metformin.
+
+38
+00:02:03,890 --> 00:02:06,530
+Prophylaxis is recommended at this level of kidney function.
+
+39
+00:02:06,530 --> 00:02:10,630
+If contrast is needed for a life-threatening diagnosis,
+
+40
+00:02:10,630 --> 00:02:13,590
+kidney function alone should not prevent it.
+
+41
+00:02:13,590 --> 00:02:17,530
+Metformin is held for forty-eight hours, with renal function checked before
+
+42
+00:02:17,530 --> 00:02:19,070
+restarting.
+
+43
+00:02:19,070 --> 00:02:22,650
+Each rule links to its highlighted passage in the manual.
+
+44
+00:02:22,650 --> 00:02:23,590
+Which protocol?
+
+45
+00:02:24,310 --> 00:02:29,810
+The UW active-bleeder CT angiogram, in the version for patients under two hundred
+
+46
+00:02:29,810 --> 00:02:30,290
+fifty pounds.
+
+47
+00:02:30,290 --> 00:02:34,370
+Evander weighs one hundred sixty-seven pounds.
+
+48
+00:02:34,370 --> 00:02:37,690
+Sourced settings, from contrast dose to bolus tracking,
+
+49
+00:02:37,690 --> 00:02:40,530
+link to the manual page they came from.
+
+50
+00:02:40,530 --> 00:02:44,370
+Click one, and the page opens with the quoted words highlighted.
+
+51
+00:02:44,370 --> 00:02:49,030
+For the technologist, the same protocol becomes a guided setup:
+
+52
+00:02:49,030 --> 00:02:52,590
+patient prep, scout, each series, then contrast,
+
+53
+00:02:52,590 --> 00:02:55,130
+injector settings and reconstructions.
+
+54
+00:02:55,130 --> 00:03:00,030
+It is clearly marked as a draft until a radiologist approves it.
+
+55
+00:03:00,030 --> 00:03:03,830
+Sourced values keep their page links, and missing details are left for local
+
+56
+00:03:03,830 --> 00:03:05,250
+confirmation.
+
+57
+00:03:05,250 --> 00:03:07,630
+The radiologist makes the call.
+
+58
+00:03:07,630 --> 00:03:12,750
+Because contrast is high risk here, they first confirm they have reviewed that risk.
+
+59
+00:03:12,750 --> 00:03:18,010
+Approval writes the protocol to FHIR as a ServiceRequest with a Provenance record,
+
+60
+00:03:18,010 --> 00:03:20,710
+and creates a printable protocol label.
+
+61
+00:03:20,710 --> 00:03:24,430
+The next action opens the approved scanner setup.
+
+62
+00:03:24,430 --> 00:03:27,630
+ProtocolIQ also reaches the ordering clinician earlier,
+
+63
+00:03:27,630 --> 00:03:30,110
+at order entry, through the CDS Hooks standard.
+
+64
+00:03:30,110 --> 00:03:34,390
+Zackary Schultz has acute kidney injury.
+
+65
+00:03:34,390 --> 00:03:39,330
+Here the clinician requests a non-contrast CT for right lower quadrant pain,
+
+66
+00:03:39,330 --> 00:03:43,790
+fever and leukocytosis, with suspected appendicitis.
+
+67
+00:03:43,790 --> 00:03:48,170
+Before signing, the card rates that exam six out of nine.
+
+68
+00:03:48,170 --> 00:03:52,870
+The better-rated option uses IV contrast, which is high risk for this patient.
+
+69
+00:03:52,870 --> 00:03:56,830
+The card shows both and leaves the choice to the clinician.
+
+70
+00:03:56,830 --> 00:03:59,750
+This preview uses guideline tables and fixed rules,
+
+71
+00:03:59,750 --> 00:04:01,890
+with no model call.
+
+72
+00:04:01,890 --> 00:04:05,450
+The patient chart is read live from FHIR R5:
+
+73
+00:04:05,450 --> 00:04:09,890
+problems, medications, allergies, and the kidney function trend.
+
+74
+00:04:09,890 --> 00:04:14,130
+Prior imaging comes over DICOMweb and opens in the browser viewer,
+
+75
+00:04:14,130 --> 00:04:18,730
+with window presets and navigation through the available images and series.
+
+76
+00:04:18,730 --> 00:04:21,390
+You can ask about the patient in plain language.
+
+77
+00:04:21,390 --> 00:04:24,750
+The assistant is given this patient's record and the source documents.
+
+78
+00:04:25,570 --> 00:04:30,230
+Its answers include citations that open the supporting passages for review.
+
+79
+00:04:30,230 --> 00:04:35,430
+The protocol library holds all one hundred sixty-seven UW protocols,
+
+80
+00:04:35,430 --> 00:04:39,030
+with a source-linked assistant for questions about the manuals.
+
+81
+00:04:39,030 --> 00:04:44,110
+For a specified CT order, ProtocolIQ reads the chart and searches for candidate ACR
+
+82
+00:04:44,110 --> 00:04:45,430
+scenarios and protocols.
+
+83
+00:04:46,350 --> 00:04:48,730
+The language model selects from those candidates,
+
+84
+00:04:48,730 --> 00:04:52,390
+while contrast decisions come from separate fixed rules.
+
+85
+00:04:52,390 --> 00:04:55,330
+The output is checked against the cited pages.
+
+86
+00:04:55,330 --> 00:04:58,170
+Missing evidence is flagged for the radiologist,
+
+87
+00:04:58,170 --> 00:05:01,810
+and an order without enough detail asks for clarification.
+
+88
+00:05:01,810 --> 00:05:05,910
+On the twenty synthetic development cases used while building the prototype,
+
+89
+00:05:05,910 --> 00:05:10,830
+it selected the expected UW protocol and size version twenty out of twenty times.
+
+90
+00:05:10,830 --> 00:05:14,690
+That is a development check, not held-out clinical validation.
+
+91
+00:05:15,450 --> 00:05:19,330
+The next step is independent clinical evaluation and measurement of the workflow
+
+92
+00:05:19,330 --> 00:05:20,630
+benefit.
+
+93
+00:05:20,630 --> 00:05:26,190
+The integration uses CDS Hooks, FHIR and DICOMweb.
+
+94
+00:05:26,190 --> 00:05:31,570
+The demo shows the workflow inside an EHR, and the Overview has a four-step tour so
+
+95
+00:05:31,570 --> 00:05:33,350
+you can try it yourself.
+
+96
+00:05:33,350 --> 00:05:33,650
+ProtocolIQ.
+
+97
+00:05:33,650 --> 00:05:36,330
+From the clinical question to the scanner setup,
+
+98
+00:05:36,330 --> 00:05:38,410
+with the radiologist in control.

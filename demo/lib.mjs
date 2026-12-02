@@ -6,10 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
-export const SITE = "https://protocoliq-production-fc66474e.up.railway.app";
+export const SITE = "https://protocoliq.up.railway.app";
 export const W = 1440, H = 810, DSF = 4 / 3; // 1920 x 1080 output with a UI large enough to read in a video
 
-const OVERLAY = () => {
+export const OVERLAY = () => {
   if (window.__piq) return;
   const css = document.createElement("style");
   css.textContent = `

@@ -1,16 +1,18 @@
 // The demo walkthrough, recorded on the live site. One beat per line of script.json; each beat stays on screen as long
 // as its line takes (timings.json, written by build.mjs). No captions are drawn here: build.mjs adds them under the
 // picture, timed to the voice. Overlays drawn in the page: the pointer, click ripples, a highlight ring, title cards.
+import path from "node:path";
 import { open, SITE } from "./lib.mjs";
+import { LOGO, card24, card25, card26 } from "./cards.mjs";
 
-const LOGO = `<svg class="logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="5" fill="#1b2fcb"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="16" cy="16" r="3" fill="#fff"/></svg>`;
 const ZACKARY = "9545ef3d-5ccb-848d-b126-737ebf1f14c2", STEVE = "cb71f7f5-7cd5-b92a-0769-5db6d55593cf";
 const ORDER = "wl-e10"; // Evander Lindqvist: lower GI bleed, eGFR 28, on metformin
 
-const r = await open({ record: process.env.DRY !== "1" });
+const r = await open({ record: process.env.DRY !== "1", ...(process.env.FRAMES ? { framesDir: path.resolve(process.env.FRAMES) } : {}) });
 const { page, sleep, beat } = r;
 const plugin = page.locator('aside[aria-label="ProtocolIQ plugin"]');
-const tab = (name) => plugin.getByRole("tab", { name }).or(plugin.getByRole("button", { name, exact: true })).first();
+// the plugin tabs (after approval a "Scanner setup" button also appears in the approve bar, so prefer role=tab)
+const tab = async (name) => ((await plugin.getByRole("tab", { name }).count()) ? plugin.getByRole("tab", { name }) : plugin.getByRole("button", { name, exact: true })).first();
 const answer = (q) => plugin.locator("button[aria-expanded]", { hasText: q }).first();
 const evidence = plugin.locator('[role="region"][aria-label^="Evidence"]');
 const imgReady = (sel) => page.waitForFunction((s) => { const i = document.querySelector(s); return i && i.complete && i.naturalWidth > 0; }, sel, { timeout: 30000 }).catch(() => {});
@@ -49,11 +51,11 @@ await beat("02", () => r.card(`<div class="eyebrow">Before any CT is scanned</di
     <div class="q"><div class="n">3 · Which protocol?</div><div class="h">Phases, timing, dose and recons on the scanner.</div></div>
   </div>`, 0));
 
-await beat("03", () => r.card(`<div class="eyebrow">Today, by hand</div><h2>ProtocolIQ answers each from its own source, and cites the page.</h2>
+await beat("03", () => r.card(`<div class="eyebrow">Three sources, one workflow</div><h2>Each answer from its own source, with the page behind it.</h2>
   <div class="grid">
     <div class="q"><div class="n">ACR Appropriateness Criteria</div><div class="h">${KB.acr_scenarios} scenarios</div><div class="s">with a CT option, across ${KB.acr_topics} topics</div></div>
     <div class="q"><div class="n">ACR Manual on Contrast Media</div><div class="h">Fixed rules</div><div class="s">kidney function, allergies, metformin. No model.</div></div>
-    <div class="q"><div class="n">UW/GE CT Protocols v11</div><div class="h">${KB.uw_protocols} protocols</div><div class="s">${KB.uw_pages.toLocaleString("en-US")} pages, every value tied to its page</div></div>
+    <div class="q"><div class="n">UW/GE CT Protocols v11</div><div class="h">${KB.uw_protocols} protocols</div><div class="s">${KB.uw_pages.toLocaleString("en-US")} pages; sourced values link to their page</div></div>
   </div>`, 0));
 
 /* ------------------------------------------------------------ 04-05 worklist */
@@ -74,12 +76,16 @@ await beat("05", async () => {
   await sleep(1500);
 });
 
+// UNTIL=05 re-takes only the opening (cards and worklist), for splicing in front of an earlier take (splice.mjs)
+if (process.env.UNTIL === "05") { await r.stop(); console.log("stopped after 05"); process.exit(0); }
+
 /* ------------------------------------------------------------ 06-09 open an order, run it live */
 await beat("06", async () => {
   await r.unring();
   await r.click(page.locator("tbody tr", { hasText: "Evander Lindqvist" }).locator("td").nth(1), { after: 300 });
   await plugin.waitFor(); await sleep(900);
-  await ringAll([page.getByText("BELOW 30").first(), page.getByText(/^metformin$/i).first(), page.getByText("Lower GI bleed").last()], 8);
+  await r.ring(plugin.getByText(/Lower GI bleed/).first(), { pad: 5 }); await sleep(2600);
+  await ringAll([page.getByText("BELOW 30").first(), page.getByText(/^metformin$/i).first()], 7);
 });
 
 await beat("07", async () => {
@@ -149,7 +155,7 @@ await beat("14", async () => {
 /* ------------------------------------------------------------ 15 scanner setup */
 await beat("15", async () => {
   await r.unring();
-  await r.click(tab(/Scanner setup/));
+  await r.click(await tab(/Scanner setup/));
   await plugin.getByText(/Guided setup/).waitFor({ timeout: 90000 }); await sleep(800);
   const next = plugin.getByRole("button", { name: /Done, next step/ });
   for (let i = 0; i < 2; i++) { await r.click(next, { after: 250 }); await sleep(900); }
@@ -163,7 +169,7 @@ await beat("15", async () => {
 /* ------------------------------------------------------------ 16 approve */
 await beat("16", async () => {
   await page.keyboard.press("Escape"); await sleep(500);
-  await r.click(tab(/Proposal/));
+  await r.click(await tab(/Proposal/));
   const approve = plugin.getByRole("button", { name: /Approve protocol/ });
   const ack = plugin.locator('input[type="checkbox"]').first();
   if (await ack.count()) {
@@ -176,7 +182,9 @@ await beat("16", async () => {
   await r.click(approve, { after: 300 });
   await plugin.getByText(/Protocol approved/).waitFor({ timeout: 45000 }); await sleep(500);
   await r.ring(plugin.locator('[role="status"]').filter({ hasText: /Protocol approved/ }).first(), { pad: 4 });
-  await r.to(plugin.getByText(/Written to FHIR as|Saved in ProtocolIQ/).first(), { ms: 800 });
+  await r.to(plugin.getByText(/Written to FHIR as|Saved in ProtocolIQ/).first(), { ms: 800 }); await sleep(2600);
+  const setupBtn = plugin.getByRole("button", { name: /^Scanner setup$/ });
+  if (await setupBtn.count()) { await r.ring(setupBtn.first(), { pad: 5 }); await r.to(setupBtn.first(), { ms: 700 }); }
 });
 
 /* ------------------------------------------------------------ 17-18 order entry, CDS Hooks */
@@ -190,11 +198,12 @@ await beat("18", async () => {
   await r.unring();
   await r.click(page.getByRole("button", { name: /New imaging order/ }));
   await r.click(page.getByPlaceholder(/Start typing/), { after: 200 });
-  await r.type("CT abdomen without IV contrast", 30);
+  await r.type("CT abdomen and pelvis without IV contrast", 30);
   await r.click(page.getByPlaceholder(/Clinical question/), { after: 200 });
-  await r.type("Pancreatic mass on ultrasound, weight loss. Suspected pancreatic cancer.", 22);
+  await r.type("Right lower quadrant pain, fever, leukocytosis. Suspected appendicitis.", 22);
   const card = page.locator("div", { has: page.getByText(/CDS Hooks · order-select/) }).last();
-  await page.getByText(/CDS Hooks · order-select/).waitFor({ timeout: 30000 }); await sleep(400);
+  // a first card can show while the reason is still being typed: wait for the one that rates the exam
+  await page.getByText(/rated 8\/9|ACR rates this \d/).first().waitFor({ timeout: 30000 }); await sleep(400);
   await r.ring(card, { pad: 4 });
   await r.glide(1100, 330, 900);
 });
@@ -265,25 +274,13 @@ await beat("23", async () => {
 /* ------------------------------------------------------------ 24-26 results, standards, end */
 await beat("24", async () => {
   await r.cursor(false);
-  await r.card(`<div class="eyebrow">Does it pick the right protocol?</div><h2>Run live against a ${ev.total}-case development answer key.</h2>
-  <div class="stats">
-    <div class="st"><div class="v">${ev.correct}<em>of ${ev.total}</em></div><div class="l">expected UW protocol picked, including the size version</div></div>
-    <div class="st"><div class="v">${ev.cited}<em>of ${ev.total}</em></div><div class="l">protocol choices with a verified citation</div></div>
-    <div class="st"><div class="v">${Math.round(ev.median_seconds)}<em>s</em></div><div class="l">median time to a full, cited proposal</div></div>
-    <div class="st"><div class="v">0<em>model calls</em></div><div class="l">in the contrast decision and the order-entry card</div></div>
-  </div>
-  <div class="sub">Real exam names and reason-for-exam wording · synthetic patients on the SIIM FHIR R5 server</div>`, 0);
+  await r.card(card24(ev), 0);
   page.evaluate((o) => fetch(`/api/orders/${o}/approve`, { method: "DELETE" }), ORDER).catch(() => {}); // leave the live worklist as it was
 });
 
-await beat("25", () => r.card(`<div class="eyebrow">Plugs into real systems</div><h2>Standard interfaces, nothing bespoke.</h2>
-  <div class="grid">
-    <div class="q"><div class="n">CDS Hooks 2.0</div><div class="h">Any EHR can call it</div><div class="s">order-select and order-sign, with prefetch. Cards link back to the full cited proposal.</div></div>
-    <div class="q"><div class="n">FHIR R5</div><div class="h">Reads the chart, writes the order</div><div class="s">Conditions, allergies, medications and labs in. ServiceRequest and Provenance out.</div></div>
-    <div class="q"><div class="n">DICOMweb</div><div class="h">Prior imaging in the browser</div><div class="s">Studies matched by patient identifier, viewed in real units with their reports.</div></div>
-  </div>`, 0));
+await beat("25", () => r.card(card25(SITE), 0));
 
-await beat("26", () => r.card(`${LOGO}<h1>ProtocolIQ</h1><p>Decision support a radiologist can check in one click.</p><div class="sub">Team Slice, Slice Baby &nbsp;·&nbsp; RSNA 2026 Vibe Coding Hackathon &nbsp;·&nbsp; FHIR R5 · DICOMweb · CDS Hooks 2.0</div>`, 0));
+await beat("26", () => r.card(card26(SITE), 0));
 
 const dur = await r.stop();
 console.log(`frames ${r.frames.length}, ${dur.toFixed(1)} s`);

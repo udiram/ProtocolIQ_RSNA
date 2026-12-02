@@ -1,10 +1,10 @@
 # ProtocolIQ demo: voiceover script
 
-26 lines, 783 words, about 5 minutes at an easy pace.
+26 lines, 806 words, about 5.5 minutes at an easy pace.
 
 ## How to record
 
-- One take, top to bottom, in a quiet room. A phone voice memo is fine; hold it 15 to 20 cm from your mouth, slightly to the side.
+- Four clips, in a quiet room (lines grouped below). A phone voice memo is fine; hold it 15 to 20 cm from your mouth, slightly to the side.
 - **Pause about two seconds between numbered lines.** The editor cuts at those pauses and spaces the lines evenly, so your pace between lines doesn't matter.
 - Fluffed a line? Pause, then read the whole numbered line again from its start. The last complete reading is the one used.
 - Read the numbers as words, as written. Don't read the line numbers or the scene notes.
@@ -15,6 +15,8 @@
 
 ## Lines
 
+### Clip 01–05 · 01-intro.m4a
+
 **01** · _Title card · about 7 s_
 
 > This is ProtocolIQ: CT protocoling that runs inside the EHR, from the order to the scanner.
@@ -23,17 +25,19 @@
 
 > Before any CT is scanned, someone has to settle three things. Is this the right exam? Is IV contrast safe for this patient? And which scanner protocol should run?
 
-**03** · _Card: three sources · about 17 s_
+**03** · _Card: three sources · about 16 s_
 
-> Today a radiologist works that out by hand, order after order, from the ACR guidelines, the contrast manual, and a protocol book over a thousand pages long. ProtocolIQ drafts all three answers from those same sources, and shows you the page behind every one.
+> Protocoling often means checking the ACR guidelines, the contrast manual, and a protocol book over a thousand pages long. ProtocolIQ brings those checks into one workflow, drafts the three answers, and shows the page behind each sourced recommendation.
 
 **04** · _Worklist · about 10 s_
 
-> This is Cedar, a demo EHR, with forty CT orders for synthetic patients pulled from the SIIM FHIR server. ProtocolIQ lives inside it as a plugin.
+> This is Cedar, a demo EHR, with forty CT orders for synthetic patients read from the SIIM FHIR server. ProtocolIQ lives inside it as a plugin.
 
 **05** · _Worklist: high-risk filter · about 11 s_
 
-> The worklist is sorted by urgency, and contrast safety is already checked against every patient's record. Filter to high risk, and three patients are flagged before anyone has opened their order.
+> The worklist is sorted by urgency, with contrast safety checked against each patient's record. The high-risk filter brings the orders needing extra review into view before anyone opens them.
+
+### Clip 06–12 · 02-clinical-case.m4a
 
 **06** · _Open Evander Lindqvist · about 9 s_
 
@@ -41,15 +45,15 @@
 
 **07** · _Live run · about 9 s_
 
-> I'll run the proposal live. The answers arrive one at a time, in the order a radiologist thinks: the exam, then contrast, then the protocol.
+> I'll run the proposal live. The panel works through the exam, contrast safety, and the scanner protocol, showing progress as the answer is prepared.
 
-**08** · _Bottom line · about 11 s_
+**08** · _Bottom line · about 13 s_
 
-> Seconds later, it's done. The panel leads with the one thing that needs a decision: contrast is high risk. And every quote it relied on was found on its cited page before anything was shown.
+> Seconds later, the panel leads with the decision that needs attention: contrast is high risk. The quote check tells us which passages were found on their cited pages. That verifies the citation, not the clinical choice.
 
-**09** · _Reasoning · about 5 s_
+**09** · _Reasoning · about 7 s_
 
-> The model's reasoning is one click away if you want it. Otherwise it stays out of the way.
+> The supporting rationale is one click away. The main view keeps the recommendation and the decision in front of you.
 
 **10** · _Right exam · about 8 s_
 
@@ -59,62 +63,66 @@
 
 > Contrast safe? This answer doesn't come from a language model at all. It comes from fixed rules taken from the ACR Manual on Contrast Media.
 
-**12** · _Contrast rules and page · about 19 s_
+**12** · _Contrast rules and page · about 24 s_
 
-> Three rules fired. Prophylaxis is recommended below an eGFR of thirty. But this is a STAT exam for a possibly life-threatening bleed, so contrast shouldn't be withheld on kidney function alone. And metformin should be held for forty-eight hours. Each rule sits beside its page in the manual, with the sentence highlighted.
+> For this patient, the panel flags renal precautions, emergency context, and metformin. Prophylaxis is recommended at this level of kidney function. If contrast is needed for a life-threatening diagnosis, kidney function alone should not prevent it. Metformin is held for forty-eight hours, with renal function checked before restarting. Each rule links to its highlighted passage in the manual.
 
-**13** · _Which protocol · about 10 s_
+### Clip 13–18 · 03-handoff-and-order-entry.m4a
 
-> Which protocol? The UW active-bleeder CT angiogram, in the version for patients under two hundred fifty pounds, since he weighs one sixty-seven.
+**13** · _Which protocol · about 11 s_
 
-**14** · _Protocol evidence · about 11 s_
+> Which protocol? The UW active-bleeder CT angiogram, in the version for patients under two hundred fifty pounds. Evander weighs one hundred sixty-seven pounds.
 
-> Every setting, from the contrast dose to bolus tracking, links to the manual page it came from. Click one, and the real page opens, with the quoted words highlighted.
+**14** · _Protocol evidence · about 10 s_
 
-**15** · _Scanner setup · about 18 s_
+> Sourced settings, from contrast dose to bolus tracking, link to the manual page they came from. Click one, and the page opens with the quoted words highlighted.
 
-> For the technologist, the same protocol becomes a guided setup, in the order the scanner console asks for it: patient prep, scout, each series, then contrast, injector and reconstructions. It's marked as a draft until a radiologist approves it, and every value still opens its page.
+**15** · _Scanner setup · about 20 s_
 
-**16** · _Approve · about 15 s_
+> For the technologist, the same protocol becomes a guided setup: patient prep, scout, each series, then contrast, injector settings and reconstructions. It is clearly marked as a draft until a radiologist approves it. Sourced values keep their page links, and missing details are left for local confirmation.
 
-> The radiologist always makes the call. Because contrast is high risk here, they first confirm they've reviewed that risk. Approving writes the protocol back to the order in FHIR, as a ServiceRequest with a Provenance record, and prints a protocol label.
+**16** · _Approve · about 17 s_
+
+> The radiologist makes the call. Because contrast is high risk here, they first confirm they have reviewed that risk. Approval writes the protocol to FHIR as a ServiceRequest with a Provenance record, and creates a printable protocol label. The next action opens the approved scanner setup.
 
 **17** · _Order entry: patient · about 9 s_
 
 > ProtocolIQ also reaches the ordering clinician earlier, at order entry, through the CDS Hooks standard. Zackary Schultz has acute kidney injury.
 
-**18** · _Order entry: CDS card · about 19 s_
+**18** · _Order entry: CDS card · about 25 s_
 
-> The clinician orders a non-contrast CT for a suspected pancreatic mass. Before they sign, a card appears: that exam isn't rated for this scenario, the better-rated one needs contrast, and contrast is high risk for this patient. No model is called here, so the card comes back in a fraction of a second.
+> Here the clinician requests a non-contrast CT for right lower quadrant pain, fever and leukocytosis, with suspected appendicitis. Before signing, the card rates that exam six out of nine. The better-rated option uses IV contrast, which is high risk for this patient. The card shows both and leaves the choice to the clinician. This preview uses guideline tables and fixed rules, with no model call.
+
+### Clip 19–26 · 04-context-and-close.m4a
 
 **19** · _Patient chart · about 8 s_
 
 > The patient chart is read live from FHIR R5: problems, medications, allergies, and the kidney function trend.
 
-**20** · _DICOM viewer · about 10 s_
+**20** · _DICOM viewer · about 8 s_
 
-> Prior imaging comes over DICOMweb and opens in a full DICOM viewer in the browser, with true Hounsfield units, window presets, and scrolling through the stack.
+> Prior imaging comes over DICOMweb and opens in the browser viewer, with window presets and navigation through the available images and series.
 
 **21** · _Ask ProtocolIQ · about 11 s_
 
-> You can ask about the patient in plain language. Answers come only from the FHIR record and the three sources, cited sentence by sentence, and each number opens the exact passage.
+> You can ask about the patient in plain language. The assistant is given this patient's record and the source documents. Its answers include citations that open the supporting passages for review.
 
 **22** · _Protocol library · about 9 s_
 
-> The protocol library holds all one hundred sixty-seven UW protocols, with a librarian that answers only from the source documents.
+> The protocol library holds all one hundred sixty-seven UW protocols, with a source-linked assistant for questions about the manuals.
 
-**23** · _How it works (Overview diagram) · about 22 s_
+**23** · _How it works (Overview diagram) · about 23 s_
 
-> Under the hood, every proposal follows the same path. ProtocolIQ reads the chart and searches for candidate ACR scenarios and protocols. One language-model call picks the scenario and then the protocol, choosing only among the pages it was given. Contrast is fixed rules in between. Then every quote is checked on its page. Anything not found is flagged, never hidden.
+> For a specified CT order, ProtocolIQ reads the chart and searches for candidate ACR scenarios and protocols. The language model selects from those candidates, while contrast decisions come from separate fixed rules. The output is checked against the cited pages. Missing evidence is flagged for the radiologist, and an order without enough detail asks for clarification.
 
-**24** · _Card: results · about 17 s_
+**24** · _Card: results · about 19 s_
 
-> Does it pick the right protocol? On our twenty-case development answer key, run live, it chose the expected UW protocol, down to the size version, twenty out of twenty times. Every choice had a verified citation, with a median of about twelve seconds per order.
+> On the twenty synthetic development cases used while building the prototype, it selected the expected UW protocol and size version twenty out of twenty times. That is a development check, not held-out clinical validation. The next step is independent clinical evaluation and measurement of the workflow benefit.
 
-**25** · _Card: standards · about 8 s_
+**25** · _Card: standards · about 11 s_
 
-> And it's built on standards, CDS Hooks, FHIR and DICOMweb, so it plugs into an EHR instead of replacing it.
+> The integration uses CDS Hooks, FHIR and DICOMweb. The demo shows the workflow inside an EHR, and the Overview has a four-step tour so you can try it yourself.
 
-**26** · _End card · about 7 s_
+**26** · _End card · about 9 s_
 
-> ProtocolIQ. Decision support a radiologist can check in one click.
+> ProtocolIQ. From the clinical question to the scanner setup, with the radiologist in control.

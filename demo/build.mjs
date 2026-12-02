@@ -1,7 +1,8 @@
 // Post-production for the demo video: one timeline for the voice, the captions and the recorded picture.
 //
 //   node build.mjs scratch              stand-in voice from macOS `say`, to time a recording before the real one exists
-//   node build.mjs voice <audio file>   the real voiceover: transcribed, matched line by line to script.json, pauses tidied
+//   node build.mjs voice <clip> [...]   the real voiceover (one file, or the clips in order): transcribed, matched line by line
+//                                       to script.json, pauses tidied
 //   node build.mjs video [scratch|voice] frames/ + that voice + captions -> the finished mp4 (and an .srt)
 //
 // `scratch` and `voice` also write timings.json (seconds per line), which record.mjs reads so that each part of the
@@ -20,7 +21,7 @@ const LEAD = 0.3;  // picture changes this long before its line starts
 const GAP = 0.6;   // pause between lines
 const TAIL = 2.4;  // end card hold after the last line
 
-const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26, ...opts }).toString();
+const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 26, ...opts })?.toString() ?? "";
 const dur = (f) => parseFloat(sh("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f]));
 const words = (text) => text.split(/\s+/).filter(Boolean);
 const norm = (w) => w.toLowerCase().replace(/[’']/g, "").replace(/[^a-z0-9]/g, "");
@@ -94,32 +95,34 @@ function scratch() {
 
 /* ------------------------------------------------------------------ the real voice */
 
-function voice(file) {
-  if (!file || !fs.existsSync(file)) throw new Error("usage: node build.mjs voice <audio file>");
+/** The voiceover, as one file or as several clips in script order (joined with a pause; nothing is added to the speech). */
+function voice(files) {
+  if (!files.length || files.some((f) => !fs.existsSync(f))) throw new Error("usage: node build.mjs voice <audio file> [more clips, in order]");
   const dir = path.join(WORK, "voice");
   fs.mkdirSync(dir, { recursive: true });
   const wav = path.join(dir, "raw.wav");
-  sh("ffmpeg", ["-y", "-v", "error", "-i", file, "-ac", "1", "-ar", "48000", wav]);
+  // convert (and later transcribe) only when the source file is new
+  const stamp = path.join(dir, "source.txt"), id = files.map((f) => `${path.resolve(f)} ${fs.statSync(f).size} ${fs.statSync(f).mtimeMs}`).join("\n");
   const json = path.join(dir, "raw.json");
-  if (!fs.existsSync(json) || fs.statSync(json).mtimeMs < fs.statSync(wav).mtimeMs) {
+  const fresh = !fs.existsSync(stamp) || fs.readFileSync(stamp, "utf8") !== id;
+  if (fresh) {
+    const fc = files.map((_, i) => `[${i}:a]aformat=sample_rates=48000:channel_layouts=mono${i + 1 < files.length ? ",apad=pad_dur=2" : ""}[a${i}]`).join(";") +
+      ";" + files.map((_, i) => `[a${i}]`).join("") + `concat=n=${files.length}:v=0:a=1[out]`;
+    sh("ffmpeg", ["-y", "-v", "error", ...files.flatMap((f) => ["-i", f]), "-filter_complex", fc, "-map", "[out]", "-ac", "1", "-ar", "48000", wav]);
+    fs.rmSync(json, { force: true }); fs.writeFileSync(stamp, id);
+    files.forEach((f, i) => console.log(`clip ${i + 1}: ${path.basename(f)} ${dur(f).toFixed(1)} s`));
+  }
+  if (!fs.existsSync(json)) {
     console.log("transcribing (whisper, word timings)...");
     sh("whisper", [wav, "--model", process.env.WHISPER_MODEL || "small.en", "--language", "en", "--word_timestamps", "True",
       "--output_format", "json", "--output_dir", dir, "--initial_prompt", "ProtocolIQ, Cedar EHR, SIIM, FHIR, DICOMweb, CDS Hooks, eGFR, ACR, UW, ServiceRequest, Provenance, Hounsfield."], { stdio: "inherit" });
   }
   const heard = JSON.parse(fs.readFileSync(json, "utf8")).segments.flatMap((s) => s.words ?? []).map((w) => ({ w: w.word.trim(), start: w.start, end: w.end }));
 
-  // Match the script to what was heard. If a line was read more than once, the last reading wins.
-  const lines = [];
-  let from = 0;
-  for (const b of SCRIPT) {
-    const ws = words(b.text);
-    const best = matchLine(ws.map(norm), heard.map((h) => norm(h.w)), from);
-    if (!best) { console.log(`line ${b.id}: not found in the recording`); continue; }
-    const timed = ws.map((w, k) => ({ w, ...(best.map[k] != null ? { start: heard[best.map[k]].start, end: heard[best.map[k]].end } : {}) }));
-    fill(timed);
-    lines.push({ id: b.id, text: b.text, start: timed[0].start, end: timed.at(-1).end, words: timed, score: best.score });
-    from = best.last + 1;
-  }
+  // Match the script to what was heard: one alignment over the whole take, then a re-read line is moved to its last reading.
+  const lines = alignTake(heard);
+  const missing = SCRIPT.filter((b) => !lines.some((l) => l.id === b.id)).map((b) => b.id);
+  if (missing.length) console.log(`MISSING from the recording: lines ${missing.join(", ")}. The video would skip them; record them and run again.`);
   const weak = lines.filter((l) => l.score < 0.7);
   if (weak.length) console.log("check these lines (low match):", weak.map((l) => `${l.id} ${(l.score * 100).toFixed(0)}%`).join(", "));
 
@@ -133,19 +136,58 @@ function voice(file) {
   save("voice", track, out);
 }
 
-/** Best place for one script line in the transcript, searching forward from `from` (the later of two equal readings wins). */
-function matchLine(want, heard, from) {
-  let best = null;
-  const span = want.length;
-  for (let s = from; s < heard.length; s++) {
-    if (heard[s] !== want[0] && heard[s] !== want[1] && heard[s] !== want[2]) continue;
-    const win = heard.slice(s, s + Math.round(span * 1.6) + 4);
-    const { map, hits, last } = lcs(want, win);
-    const score = hits / span;
-    if (score >= 0.6 && (!best || score >= best.score - 0.05)) best = { score, map: map.map((m) => (m == null ? null : m + s)), last: last + s };
-    if (best && s > best.last + 3 * span) break; // a re-read comes right after the first try
-  }
-  return best;
+const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+function spell(n) {
+  if (n < 20) return ONES[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : "");
+  if (n < 1000) return ONES[Math.floor(n / 100)] + " hundred" + (n % 100 ? " " + spell(n % 100) : "");
+  return String(n);
+}
+/** Word -> comparable tokens: lower case, no punctuation, hyphens split, numbers spelled out ("250" -> two hundred fifty). */
+const toks = (w) => w.toLowerCase().replace(/[’']/g, "").replace(/(\d+)/g, (d) => " " + spell(+d) + " ").split(/[^a-z0-9]+/).filter(Boolean);
+
+/** Align the whole script to the whole transcript, then give each script word the time of the heard word it matched. */
+function alignTake(heard) {
+  const S = [], H = [];
+  SCRIPT.forEach((b, bi) => words(b.text).forEach((w, wi) => toks(w).forEach((t) => S.push({ t, bi, wi }))));
+  heard.forEach((h, hi) => toks(h.w).forEach((t) => H.push({ t, hi })));
+  const { map } = lcs(S.map((x) => x.t), H.map((x) => x.t));
+
+  const out = [];
+  SCRIPT.forEach((b, bi) => {
+    const idx = S.map((x, k) => k).filter((k) => S[k].bi === bi);
+    let hits = idx.map((k) => map[k]).filter((m) => m != null);
+    // read more than once? the line's opening words heard again before the next line starts -> align to the last reading
+    const open = idx.slice(0, 4).map((k) => S[k].t).join(" ");
+    const nextFirst = SCRIPT[bi + 1] ? S.findIndex((x) => x.bi === bi + 1) : -1;
+    const stop = nextFirst >= 0 && map[nextFirst] != null ? map[nextFirst] : H.length;
+    let again = -1;
+    for (let j = (hits[0] ?? 0) + 1; j + 3 < stop; j++) if (H.slice(j, j + 4).map((x) => x.t).join(" ") === open) again = j;
+    let local = idx.map((k) => map[k]);
+    if (again > 0) {
+      const re = lcs(idx.map((k) => S[k].t), H.slice(again, stop).map((x) => x.t)).map;
+      local = re.map((m) => (m == null ? null : m + again));
+      console.log(`line ${b.id}: read more than once, using the last reading`);
+    }
+    // drop stray matches far from the rest of the line (a common word paired with the wrong line)
+    const t = local.map((m) => (m == null ? null : heard[H[m].hi].start));
+    const real = t.filter((x) => x != null).sort((p, q) => p - q);
+    const mid = real[Math.floor(real.length / 2)];
+    const ws = words(b.text).map((w) => ({ w }));
+    idx.forEach((k, n) => {
+      if (local[n] == null || Math.abs(t[n] - mid) > 30) return;
+      const h = heard[H[local[n]].hi], word = ws[S[k].wi];
+      word.start = Math.min(word.start ?? h.start, h.start); word.end = Math.max(word.end ?? h.end, h.end);
+    });
+    const score = local.filter((m, n) => m != null && Math.abs(t[n] - mid) <= 30).length / idx.length;
+    if (score < 0.3 || !ws.some((w) => w.start != null)) { console.log(`line ${b.id}: not found in the recording`); return; }
+    // words matched out of order (a misheard word paired too late) would make the line run backwards: unset them
+    for (let i = 1; i < ws.length; i++) if (ws[i].start != null) { const prev = ws.slice(0, i).reverse().find((x) => x.start != null); if (prev && ws[i].start < prev.end - 0.05) { delete ws[i].start; delete ws[i].end; } }
+    fill(ws);
+    out.push({ id: b.id, text: b.text, start: ws[0].start, end: ws.at(-1).end, words: ws, score });
+  });
+  return out;
 }
 
 function lcs(a, b) {
@@ -208,6 +250,12 @@ const CHROME = (text) => `<!doctype html><html><head><meta charset="utf-8">
 <div class="mark"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="5" fill="#1b2fcb"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="16" cy="16" r="3" fill="#fff"/></svg>ProtocolIQ</div>
 <div class="band"><div class="cap">${text}</div></div></body></html>`;
 
+const BADGE = `<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=block" rel="stylesheet">
+<style>html,body{margin:0;background:transparent;font-family:Archivo,system-ui,sans-serif}
+.b{display:inline-flex;align-items:center;gap:8px;padding:6px 11px;border-radius:3px;background:#1d2a34;color:#c4ced6;font-size:16px;font-weight:600;letter-spacing:.01em}
+.b svg{width:16px;height:16px}</style></head><body><span class="b" id="b"><svg viewBox="0 0 24 24" fill="#c4ced6"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z"/></svg>Sped up while waiting</span></body></html>`;
+
 async function renderChrome(caps, dir) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -216,22 +264,27 @@ async function renderChrome(caps, dir) {
   const shot = async (html, f) => { await page.setContent(html, { waitUntil: "networkidle" }); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: path.join(dir, f) }); };
   await shot(CHROME(""), "blank.png");
   for (let i = 0; i < caps.length; i++) await shot(CHROME(caps[i].text.replace(/&/g, "&amp;").replace(/</g, "&lt;")), `c${String(i).padStart(3, "0")}.png`);
+  await page.setContent(BADGE, { waitUntil: "networkidle" }); await page.evaluate(() => document.fonts.ready);
+  await page.locator("#b").screenshot({ path: path.join(dir, "fast.png"), omitBackground: true });
   await browser.close();
 }
 
 /* ------------------------------------------------------------------ picture */
 
 /** Fit each recorded beat to its line: hold the last frame if it is short, speed it up (within limits) and trim if long. */
+let CUTTING = false; // set while building a short cut: cutSkip applies (a beat that follows a different scene than in the full take)
 function fitPicture(rec, track, total) {
   const { frames, beats, stoppedAt } = rec;
   const at = Object.fromEntries(beats.map((b, i) => [b.id, { t: b.t, z: beats[i + 1]?.t ?? stoppedAt }]));
-  const lines = [];
+  const lines = [], fast = [];
   let clock = 0, report = [];
   track.forEach((b, i) => {
     const a = i === 0 ? 0 : b.start - LEAD;
     const z = i + 1 < track.length ? track[i + 1].start - LEAD : total;
-    const slot = z - a, src = at[b.id];
-    if (!src) throw new Error(`beat ${b.id} is not in the recording`);
+    const slot = z - a, beat = SCRIPT.find((x) => x.id === b.id);
+    if (!at[b.id]) throw new Error(`beat ${b.id} is not in the recording`);
+    // skipStart: drop the first seconds of a beat's recording (e.g. a page passing by with outdated text)
+    const src = { ...at[b.id], t: at[b.id].t + ((CUTTING ? beat?.cutSkip : null) ?? beat?.skipStart ?? 0) };
     const V = src.z - src.t;
     const maxSpeed = SCRIPT.find((s) => s.id === b.id)?.maxSpeed ?? 1.2;
     const f = V > slot ? Math.min(V / slot, maxSpeed) : 1;
@@ -251,23 +304,47 @@ function fitPicture(rec, track, total) {
       k++;
     }
     report.push(`${b.id} line ${slot.toFixed(1)}s  rec ${V.toFixed(1)}s${f > 1 ? `  x${f.toFixed(2)}` : ""}${V / f > slot + 0.2 ? `  trimmed ${(V / f - slot).toFixed(1)}s` : ""}${V < slot - 0.2 ? `  held ${(slot - V).toFixed(1)}s` : ""}`);
+    if (f > 1.05) fast.push({ a, z: a + Math.min(slot, V / f), f });
     clock += slot;
   });
   lines.push(lines.at(-2));
   console.log(report.join("\n"));
-  return lines.join("\n") + "\n";
+  return { list: lines.join("\n") + "\n", fast };
 }
 
-async function video(mode = "voice") {
+/** A shorter cut made of whole spoken lines: the same voice and recording, re-laid on a new timeline. */
+function cutTrack(track, ids) {
+  const pick = ids.map((id) => track.find((b) => b.id === id) ?? (() => { throw new Error(`line ${id} is not in the voice track`); })());
+  return layout(pick.map((b) => {
+    const off = b.start - b.src; // timeline -> source recording
+    return { ...b, start: b.src, end: b.end - off, words: b.words.map((w) => ({ ...w, start: w.start - off, end: w.end - off })) };
+  }));
+}
+
+async function video(mode = "voice", { ids = null, name = null } = {}) {
   const dir = path.join(WORK, mode);
-  const { track, audio, total } = JSON.parse(fs.readFileSync(path.join(dir, "track.json"), "utf8"));
+  let { track, audio, total } = JSON.parse(fs.readFileSync(path.join(dir, "track.json"), "utf8"));
+  const out = name ? path.join(dir, `${name}.mp4`) : mode === "voice" ? path.join(HERE, "ProtocolIQ_demo.mp4") : path.join(dir, "ProtocolIQ_demo_scratch.mp4");
+  const srt = out.replace(/\.mp4$/, ".srt");
+  const tmp = path.join(dir, name ?? "full");
+  fs.mkdirSync(tmp, { recursive: true });
+  CUTTING = !!ids;
+  if (ids) {
+    if (mode !== "voice") throw new Error("cuts are made from the real voice");
+    track = cutTrack(track, ids);
+    total = track.at(-1).end + TAIL;
+    audio = path.join(tmp, "voice.wav");
+    const raw = path.join(dir, "raw.wav");
+    mix(track, (b) => ({ file: raw, from: b.src, to: b.src + (b.end - b.start) }), audio, total,
+      ",highpass=f=70,afftdn=nf=-30,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120,loudnorm=I=-16:TP=-1.5:LRA=9");
+  }
   const rec = JSON.parse(fs.readFileSync(path.join(HERE, "frames", "frames.json"), "utf8"));
-  fs.writeFileSync(path.join(dir, "picture.txt"), fitPicture(rec, track, total));
+  const { list: picture, fast } = fitPicture(rec, track, total);
+  fs.writeFileSync(path.join(tmp, "picture.txt"), picture);
 
   const caps = captions(track);
-  fs.writeFileSync(path.join(HERE, mode === "voice" ? "ProtocolIQ_demo.srt" : path.join("work", "scratch", "captions.srt")),
-    caps.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n"));
-  const cdir = path.join(dir, "chrome");
+  fs.writeFileSync(srt, caps.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join("\n"));
+  const cdir = path.join(tmp, "chrome");
   await renderChrome(caps, cdir);
   const list = [];
   let t = 0;
@@ -277,25 +354,29 @@ async function video(mode = "voice") {
     t = c.end;
   });
   list.push(`file '${path.join(cdir, "blank.png")}'`, `duration ${Math.max(0.1, total - t).toFixed(4)}`, `file '${path.join(cdir, "blank.png")}'`);
-  fs.writeFileSync(path.join(dir, "chrome.txt"), list.join("\n") + "\n");
+  fs.writeFileSync(path.join(tmp, "chrome.txt"), list.join("\n") + "\n");
 
-  const out = mode === "voice" ? path.join(HERE, "ProtocolIQ_demo.mp4") : path.join(dir, "ProtocolIQ_demo_scratch.mp4");
+  // a quiet label while a wait plays faster than real time, so the speed-up is never hidden
+  const when = fast.map((x) => `between(t,${x.a.toFixed(2)},${x.z.toFixed(2)})`).join("+") || "0";
+  console.log("sped-up waits:", fast.map((x) => `${x.a.toFixed(1)}-${x.z.toFixed(1)}s x${x.f.toFixed(2)}`).join(", ") || "none");
   console.log("encoding", out);
   sh("ffmpeg", ["-y", "-v", "error", "-stats",
-    "-f", "concat", "-safe", "0", "-i", path.join(dir, "picture.txt"),
-    "-f", "concat", "-safe", "0", "-i", path.join(dir, "chrome.txt"),
-    "-i", audio,
+    "-f", "concat", "-safe", "0", "-i", path.join(tmp, "picture.txt"),
+    "-f", "concat", "-safe", "0", "-i", path.join(tmp, "chrome.txt"),
+    "-i", audio, "-loop", "1", "-i", path.join(cdir, "fast.png"),
     "-filter_complex",
     `[0:v]fps=${FPS},scale=${PAGE.w}:${PAGE.h}:flags=lanczos,setsar=1[pg];[1:v]fps=${FPS},scale=${OUT_W}:${OUT_H},format=rgb24[bg];` +
-    `[bg][pg]overlay=${PAGE.x}:${PAGE.y}:shortest=0,format=yuv420p,fade=t=in:d=0.6,fade=t=out:st=${(total - 0.9).toFixed(2)}:d=0.9[v];` +
+    `[bg][pg]overlay=${PAGE.x}:${PAGE.y}:shortest=0[base];` +
+    `[base][3:v]overlay=x=${PAGE.x + PAGE.w}-w:y=${PAGE.y + PAGE.h + 14}:enable='${when}':shortest=1,format=yuv420p,fade=t=in:d=0.6,fade=t=out:st=${(total - 0.9).toFixed(2)}:d=0.9[v];` +
     `[2:a]afade=t=out:st=${(total - 0.9).toFixed(2)}:d=0.9[a]`,
     "-map", "[v]", "-map", "[a]", "-t", total.toFixed(2),
-    "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-tune", "stillimage", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], { stdio: "inherit" });
-  console.log(`done: ${out} (${dur(out).toFixed(1)} s)`);
+    "-c:v", "libx264", "-preset", "slow", "-crf", process.env.CRF || "21", "-tune", "stillimage", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { stdio: "inherit" });
+  console.log(`done: ${out} (${dur(out).toFixed(1)} s, ${(fs.statSync(out).size / 1e6).toFixed(1)} MB)`);
 }
 
-const [cmd, arg] = process.argv.slice(2);
+const [cmd, arg, ...more] = process.argv.slice(2);
 if (cmd === "scratch") scratch();
-else if (cmd === "voice") voice(arg);
+else if (cmd === "voice") voice([arg, ...more].filter(Boolean));
 else if (cmd === "video") await video(arg);
-else console.log("usage: node build.mjs scratch | voice <file> | video [scratch|voice]");
+else if (cmd === "cut") await video("voice", { ids: arg.split(","), name: more[0] || "cut" });
+else console.log("usage: node build.mjs scratch | voice <clips...> | video [scratch|voice] | cut <ids,comma,separated> [name]");

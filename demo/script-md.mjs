@@ -7,7 +7,7 @@ const total = Object.values(t).reduce((a, b) => a + b, 0);
 const out = [`# ProtocolIQ demo: voiceover script`, ``,
 `${beats.length} lines, ${words} words, about ${Math.round(total / 60 * 2) / 2 || 5} minutes at an easy pace.`, ``,
 `## How to record`, ``,
-`- One take, top to bottom, in a quiet room. A phone voice memo is fine; hold it 15 to 20 cm from your mouth, slightly to the side.`,
+`- Four clips, in a quiet room (lines grouped below). A phone voice memo is fine; hold it 15 to 20 cm from your mouth, slightly to the side.`,
 `- **Pause about two seconds between numbered lines.** The editor cuts at those pauses and spaces the lines evenly, so your pace between lines doesn't matter.`,
 `- Fluffed a line? Pause, then read the whole numbered line again from its start. The last complete reading is the one used.`,
 `- Read the numbers as words, as written. Don't read the line numbers or the scene notes.`,
@@ -15,6 +15,15 @@ const out = [`# ProtocolIQ demo: voiceover script`, ``,
 `- Send the file as it comes off the recorder (m4a, wav or mp3).`, ``,
 `**Say it like this:** ProtocolIQ = "protocol I-Q" · FHIR = "fire" · SIIM = "sim" · eGFR = "e-G-F-R" · CDS Hooks = "C-D-S hooks" · DICOMweb = "DYE-com web" · UW = "U-W" · STAT = "stat" · ACR = "A-C-R"`, ``,
 `## Lines`, ``];
-for (const b of beats) out.push(`**${b.id}** · _${b.scene}${t[b.id] ? ` · about ${Math.round(t[b.id])} s` : ""}_`, ``, `> ${b.text}`, ``);
+const CLIPS = { 1: "01-intro.m4a", 2: "02-clinical-case.m4a", 3: "03-handoff-and-order-entry.m4a", 4: "04-context-and-close.m4a" };
+let clip = 0;
+for (const b of beats) {
+  if (b.clip && b.clip !== clip) {
+    clip = b.clip;
+    const ids = beats.filter((x) => x.clip === clip).map((x) => x.id);
+    out.push(`### Clip ${ids[0]}–${ids.at(-1)} · ${CLIPS[clip]}`, ``);
+  }
+  out.push(`**${b.id}** · _${b.scene}${t[b.id] ? ` · about ${Math.round(t[b.id])} s` : ""}_`, ``, `> ${b.text}`, ``);
+}
 fs.writeFileSync(new URL("./SCRIPT.md", import.meta.url), out.join("\n"));
 console.log("SCRIPT.md written");
