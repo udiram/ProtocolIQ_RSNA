@@ -26,6 +26,7 @@ export function WalkthroughPreview({ onWatch }: { onWatch: () => void }) {
 export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const player = useRef<HTMLVideoElement>(null);
+  const startupFrame = useRef(false);
   const [muted, setMuted] = useState(welcome);
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState(false);
@@ -37,8 +38,9 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
     if (modal && !modal.open) modal.showModal();
     // A video mounted inside a still-hidden dialog can start audio before iOS
     // creates its visible video layer. Mount it only after the open dialog paints.
-    const frame = requestAnimationFrame(() => setPlayerVisible(true));
-    return () => { cancelAnimationFrame(frame); player.current?.pause(); modal?.close(); if (previous?.isConnected) previous.focus(); };
+    let contentFrame = 0;
+    const frame = requestAnimationFrame(() => { contentFrame = requestAnimationFrame(() => setPlayerVisible(true)); });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(contentFrame); modal?.close(); if (previous?.isConnected) previous.focus(); };
   }, [welcome]);
   useEffect(() => {
     const video = player.current;
@@ -61,7 +63,7 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
   const playWithSound = () => {
     const video = player.current;
     if (!video) return;
-    if (error) { setError(false); video.load(); }
+    if (error) { startupFrame.current = false; setError(false); video.load(); }
     // Autoplay starts muted; the explicit gesture restarts the narration so no opening words are missed.
     if (welcome && muted && video.readyState >= 1) video.currentTime = 0.04;
     if (video.volume === 0) video.volume = 1;
@@ -80,6 +82,12 @@ export function WalkthroughDialog({ welcome, onClose }: { welcome: boolean; onCl
       <div className="relative bg-ink">
         {playerVisible ? <video ref={player} src={VIDEO} poster={POSTER} controls playsInline muted={muted} preload="auto" aria-label="ProtocolIQ narrated product walkthrough, with captions included in the video" className="block aspect-video max-h-[max(160px,calc(100dvh-260px))] w-full object-contain"
           onLoadedData={() => setError(false)} onCanPlay={() => setError(false)}
+          onPlaying={(e) => {
+            if (!startupFrame.current) {
+              startupFrame.current = true;
+              if (e.currentTarget.currentTime < 0.25) e.currentTarget.currentTime += 0.04;
+            }
+          }}
           onPlay={() => { setError(false); setBlocked(false); setEnded(false); }} onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
           onError={(e) => { if (e.target === e.currentTarget && e.currentTarget.error && e.currentTarget.error.code !== 1) setError(true); }} onEnded={() => { setEnded(true); rememberWalkthrough(); }}>
           Your browser cannot play this video. <a href={DOWNLOAD}>Download the walkthrough</a>.
