@@ -47,6 +47,7 @@ class LabValue(BaseModel):
     date: dt.date | None = None
     loinc: str | None = None
     resource_ref: str | None = None  # "Observation/123", used for ServiceRequest.supportingInfo
+    also: list[float] = Field(default_factory=list)  # other values recorded at the very same time (a conflict in the source)
 
 
 class PriorStudy(BaseModel):
@@ -67,6 +68,9 @@ class PatientSummary(BaseModel):
     egfr: LabValue | None = None
     creatinine: LabValue | None = None
     medications: list[CodedItem] = Field(default_factory=list)
+    # resource types in which an entry could not be interpreted (a malformed CDS Hooks prefetch): the record is
+    # incomplete there, and nothing downstream may read that as "none on record"
+    unreadable: list[str] = Field(default_factory=list)
     on_metformin: bool = False
     on_dialysis: bool = False
     has_acute_kidney_injury: bool = False
@@ -195,3 +199,6 @@ class Recommendation(BaseModel):
     settings: list[CitedField] = Field(default_factory=list)  # value: {"label", "value"}
     protocol_alternatives: list[ProtocolRef] = Field(default_factory=list)
     rationale: str = ""
+    # set when the order is too unspecific to protocol ("CT" with no body region): nothing is proposed, and the
+    # radiologist either asks the ordering clinician or chooses by hand and says why
+    needs_clarification: str | None = None

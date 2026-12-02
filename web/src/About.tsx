@@ -340,9 +340,10 @@ const FAST = [
   "Contrast is fixed rules, so it adds no waiting.",
 ];
 const ACCURATE = [
-  "ACR appropriateness comes first. An order that is not appropriate does not go on as written.",
+  "ACR appropriateness comes first. A different exam is proposed only when ACR calls it usually appropriate, and the radiologist chooses.",
   "Contrast is decided by fixed rules, never by the model.",
-  "The model can only choose among the pages it was given, and every quote is looked up on its page.",
+  "The model can only choose among the pages it was given. Every quote is looked up on its page: that shows the citation is real, not that the choice is right.",
+  "An order that names no body region gets no proposal, only a request to clarify it.",
 ];
 
 /** What happens between opening an order and the checked proposal, drawn as a flow in three lanes: the sources
@@ -492,7 +493,7 @@ function Pipeline({ info }: { info: AboutInfo | null }) {
       </div>
 
       <div className="grid border-t-2 border-ink sm:grid-cols-2">
-        {([["Why it is fast", FAST], ["Why it is accurate", ACCURATE]] as const).map(([head, items]) => (
+        {([["Why it is fast", FAST], ["What is checked", ACCURATE]] as const).map(([head, items]) => (
           <div key={head} className="border-b border-rule px-4 py-3 last:border-b-0 sm:border-b-0 sm:border-l sm:first:border-l-0">
             <h3 className="caps text-meta">{head}</h3>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-ink-2 marker:text-rule-strong">{items.map((t) => <li key={t}>{t}</li>)}</ul>
@@ -525,7 +526,7 @@ const ROLES: { who: string; where: string; what: string; href: string; cta: stri
 
 const RESPONSIBLE: [string, string][] = [
   ["The radiologist decides", "A proposal can be approved, edited or ignored. An approval is written to FHIR as a ServiceRequest, with a Provenance record that names the radiologist as verifier and ProtocolIQ as the software that drafted it."],
-  ["One hard stop, not ten alerts", "Only high-risk contrast interrupts. The radiologist confirms having reviewed it before approving, the server enforces that, and it is written to the order. A STAT order is not held for a missing or old eGFR: the same manual says so, and the rule cites the page."],
+  ["Two stops, not ten alerts", "Approval is interrupted for two things only: high-risk contrast, and a proposal with a gap in its evidence (no matching ACR scenario, a quote not found on its page, an order too vague to protocol). The radiologist confirms the review, the server enforces it, and it is written to the order. A STAT order is not held for a missing or old eGFR: the same manual says so, and the rule cites the page."],
   ["Synthetic patients only", "Every patient, lab and history in the demo is synthetic. The server's keys stay on the server and never reach the browser."],
   ["Images follow the patient identifier", "Studies are matched to a chart by the identifier on the FHIR record, never by name."],
 ];
@@ -535,7 +536,7 @@ const RESPONSIBLE: [string, string][] = [
 const NEW: [string, string][] = [
   ["Evidence you can open", "Each answer links to the page it came from, shown as the real page with the quoted words highlighted. A reviewer checks the source in one click instead of trusting a summary."],
   ["Rules and model kept apart", "The panel says which answers were decided by fixed rules and which were proposed by the model. Contrast safety is always rules."],
-  ["One service behind three screens", "The same engine answers at order entry, on the radiologist's worklist and at the scanner, so the three never disagree."],
+  ["One service behind three screens", "The same sources and rules answer at order entry, on the radiologist's worklist and at the scanner. The order-entry card is a fast check from the rating tables and the contrast rules alone, and gives no rating when it cannot tell; the full proposal is the one a radiologist approves."],
 ];
 
 /** Counts up to a number once it is known. Reduced motion shows the number at once. */
@@ -602,7 +603,7 @@ export function About() {
           </dl>
         </header>
 
-        <Section id="problem" title="Every CT order is still protocoled by hand"
+        <Section id="problem" title="Protocoling a CT order means checking three sources by hand"
           lead={<>One generic order can map to several scanner protocols. Choosing the right one means checking the indication against ACR guidance, the chart for kidney function, allergies and medications, and a protocol manual of {pages ? pages.toLocaleString() : "over a thousand"} pages, usually in the middle of a reading list.</>}>
           <Workflow />
           <Head>What a miss costs the patient</Head>
@@ -621,7 +622,7 @@ export function About() {
         </Section>
 
         <Section id="how" title="How a proposal is made"
-          lead="Three decisions, always in the same order: ACR appropriateness first, then contrast safety, then the protocol. The language model is called once, and nothing it writes is taken on trust.">
+          lead="Three decisions, always in the same order: ACR appropriateness first, then contrast safety, then the protocol. The language model is called once, and every quote it writes is looked up on the page it cites.">
           <Pipeline info={info} />
           <Head>What is new here</Head>
           <Items>{NEW.map(([term, body]) => <Item key={term} term={term}>{body}</Item>)}</Items>

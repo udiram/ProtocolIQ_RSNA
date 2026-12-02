@@ -508,20 +508,27 @@ def _labs(pid: str) -> dict:
     hit = _labs_cache.get(pid)
     if hit and time.time() - hit[0] < PATIENT_TTL:
         return hit[1]
-    from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC
+    from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC, lab_key
 
     series: dict[str, list] = {"egfr": [], "creatinine": []}
     obs = fhir.search("Observation", {"patient": pid, "code": ",".join(sorted(EGFR_LOINC | CREATININE_LOINC)), "_count": 200}, max_pages=3)
     for o in obs:
         codes = {c.get("code") for c in o.get("code", {}).get("coding", [])}
         v = (o.get("valueQuantity") or {}).get("value")
-        when = (o.get("effectiveDateTime") or o.get("issued") or "")[:10]
-        if v is None or not when:
+        when = o.get("effectiveDateTime") or o.get("issued") or ""
+        try:
+            value = round(float(v), 2)
+        except (TypeError, ValueError):
             continue
-        series["egfr" if codes & EGFR_LOINC else "creatinine"].append({"date": when, "value": round(float(v), 2)})
-    for k in series:
-        series[k].sort(key=lambda x: x["date"])
-        series[k] = series[k][-24:]
+        if not when:
+            continue
+        series["egfr" if codes & EGFR_LOINC else "creatinine"].append({"date": when[:10], "value": value, "_when": when})
+    for k, worse in (("egfr", "low"), ("creatinine", "high")):
+        # the same order the chart summary and the contrast rules use, so the last point here is their value too
+        pts = sorted(series[k], key=lambda x: lab_key(x["_when"], x["value"], worse))
+        for x in pts:  # two different values recorded for the very same time: shown as a conflict, not hidden
+            x["conflict"] = any(y["_when"] == x["_when"] and y["value"] != x["value"] for y in pts)
+        series[k] = [{"date": x["date"], "value": x["value"], "conflict": x["conflict"]} for x in pts[-24:]]
     _labs_cache[pid] = (time.time(), series)
     return series
 
@@ -688,6 +695,8 @@ def _evidence_gaps(order: ImagingOrder, patient: PatientSummary) -> list[str]:
         return []
     rec = r.recommendation
     gaps = []
+    if rec.needs_clarification:
+        return ["The order names no body region or protocol: the exam and protocol were chosen by hand."]
     if not rec.exam.value:
         gaps.append("No ACR scenario matched this indication, so the exam was not checked against ACR ratings.")
     if not rec.protocol.value:
@@ -725,6 +734,8 @@ async def approve(oid: str, body: Approval):
     gaps = await run_in_threadpool(_evidence_gaps, order, patient)
     if gaps and not body.evidence_acknowledged:
         raise HTTPException(409, "This proposal has gaps in its evidence. Confirm you have reviewed them before approving.")
+    if gaps and gaps[0].startswith("The order names no body region") and not (body.protocol and (body.note or "").strip()):
+        raise HTTPException(409, "This order names no body region. Choose the protocol yourself and add a note saying which exam is meant.")
     notes = [f"Protocol: {body.protocol} (GE #{body.ge_numbers})" if body.protocol else None,
              f"IV contrast: {agent}",
              f"Contrast high risk, reviewed by {approver}: " + " ".join(risk) if risk else None,

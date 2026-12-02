@@ -12,7 +12,10 @@ from protocoliq.kb.uw_manual import UwProtocol, load_protocols
 
 _STOP = {"the", "and", "or", "of", "with", "without", "for", "to", "in", "a", "an", "on", "is", "by", "ct", "adult"}
 _SYN = {  # expand common order shorthand
-    "abd": "abdomen", "abdominal": "abdomen", "w": "with", "wo": "without", "iv": "intravenous",
+    "abd": "abdomen", "abdominal": "abdomen",
+    "rlq": "right lower quadrant", "llq": "left lower quadrant", "ruq": "right upper quadrant", "luq": "left upper quadrant",
+    "kub": "kidneys bladder", "cap": "chest abdomen pelvis",
+    "sbo": "small bowel obstruction", "sah": "subarachnoid hemorrhage", "tia": "transient ischemic attack stroke", "w": "with", "wo": "without", "iv": "intravenous",
     "pe": "pulmonary embolism", "cta": "angiography", "mets": "metastatic", "ca": "cancer",
     "neoplasm": "neoplasm cancer", "cancer": "cancer adenocarcinoma carcinoma", "tumor": "tumor cancer",
     "stone": "stone urolithiasis", "stones": "stone urolithiasis", "pancreatic": "pancreas pancreatic",
@@ -38,8 +41,50 @@ def tokenize(text: str) -> list[str]:
     return out
 
 
+_EXAM_NOISE = frozenset("contrast intravenous angiography protocol exam scan dose low cad quantitative perfusion "
+                        "routine stat code series study phase multiphase".split())
+
+
+# Words that appear in exam and protocol names without saying which exam it is.
+_NOT_IDENTITY = frozenset("""area beam bilateral complete cone dynamic function high interest lower upper out post prior
+    resolution retrieval rule triple doppler duplex morphology joints active acute all angled axial biphasic triphasic cine
+    deluxe diagnostic disease distal dual energy expiration inspiration follow generic gsi helical hiq image lbs limited
+    metal mode non only open over under peds pre quality reformations removal res rotational sizes small soft total unknown
+    use wall tissue cancer carcinoma adenocarcinoma neoplasm tumor trauma bleeder bleeding pain left right adult child
+    with without and for""".split())
+
+
+@lru_cache(maxsize=1)
+def _exam_vocabulary() -> frozenset[str]:
+    """Anatomy and protocol words, taken from the sources: every CT exam ACR rates and every UW protocol name."""
+    from protocoliq.engine.contrast_rules import is_ct, normalize_exam
+
+    vs, _ = _acr_index()
+    words = {w for v in vs for r in v.procedures if is_ct(r.procedure) for w in tokenize(normalize_exam(r.procedure))}
+    words |= {w for p in load_protocols() for w in tokenize(p.name)}
+    return frozenset(w for w in words - _EXAM_NOISE - _NOT_IDENTITY if len(w) >= 3 and not w.isdigit())
+
+
+def exam_words(text: str | None) -> set[str]:
+    """What an exam name says about WHICH exam it is: 'flank', 'urography', 'coronary', 'chest' ... Only words the
+    ACR exam list or the UW protocol names use for anatomy or a protocol count, so "CT unspecified exam" says
+    as little as "CT": an arbitrary word is not an exam."""
+    from protocoliq.engine.contrast_rules import normalize_exam
+
+    words = set(tokenize(normalize_exam(text)))
+    if words & {"urography", "urogram"}:
+        words.add("ctu")
+    return words & (_exam_vocabulary() | {"ctu"})
+
+
 def _is_pediatric(text: str) -> bool:
     return bool(re.search(r"\b(peds|pediatric|child|infant)\b", text, re.I))
+
+
+def _applies(text: str, pediatric: bool) -> bool:
+    """Whether a scenario is written for this age group. "Adult or child ..." is for both; only a scenario that
+    names children and not adults is kept from an adult (it used to hide every "Adult or child" scenario too)."""
+    return _is_pediatric(text) if pediatric else not _is_pediatric(text) or bool(re.search(r"\badults?\b", text, re.I))
 
 
 @lru_cache(maxsize=1)
@@ -65,7 +110,7 @@ def search_acr_scored(query: str, k: int = 8, pediatric: bool = False) -> list[t
     vs, bm = _acr_index()
     scores = bm.get_scores(tokenize(query))
     ranked = sorted(range(len(vs)), key=lambda i: -scores[i])
-    out = [(vs[i], float(scores[i])) for i in ranked if scores[i] > 0 and _is_pediatric(vs[i].text) == pediatric]
+    out = [(vs[i], float(scores[i])) for i in ranked if scores[i] > 0 and _applies(vs[i].text, pediatric)]
     return out[:k]
 
 
@@ -78,7 +123,7 @@ def with_siblings(found: list[AcrVariant], pediatric: bool = False, topics: int 
     a long topic cannot use up the room; nothing found is dropped."""
     vs, _ = _acr_index()
     have = {v.id for v in found}
-    queues = [[v for v in vs if v.topic_id == tid and v.id not in have and _is_pediatric(v.text) == pediatric]
+    queues = [[v for v in vs if v.topic_id == tid and v.id not in have and _applies(v.text, pediatric)]
               for tid in list(dict.fromkeys(v.topic_id for v in found))[:topics]]
     out = list(found)
     while len(out) - len(found) < cap and any(queues):

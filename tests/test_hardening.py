@@ -74,8 +74,8 @@ def test_cds_card_warns_when_the_better_exam_needs_contrast_the_patient_should_n
     body = {
         "fhirServer": server.FHIR_BASE_URL,
         "context": {"patientId": "p1", "draftOrders": {"entry": [{"resource": {
-            "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT abdomen without IV contrast"},
-            "reasonCode": [{"text": "Pancreatic mass on ultrasound, weight loss. Suspected pancreatic cancer."}]}}]}},
+            "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT abdomen and pelvis without IV contrast"},
+            "reasonCode": [{"text": "Right lower quadrant pain, fever, leukocytosis. Suspected appendicitis."}]}}]}},
     }
     (card,) = cds._cards(body, "https://piq.example")
     full = card["extension"]["protocoliq"]["summary"]
@@ -406,8 +406,8 @@ def test_cds_card_offers_but_does_not_recommend_a_change_to_a_high_risk_contrast
     body = {
         "fhirServer": server.FHIR_BASE_URL,
         "context": {"patientId": "p1", "draftOrders": {"entry": [{"resource": {
-            "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT abdomen without IV contrast"},
-            "reasonCode": [{"text": "Pancreatic mass on ultrasound, weight loss. Suspected pancreatic cancer."}]}}]}},
+            "resourceType": "ServiceRequest", "id": "d1", "code": {"text": "CT abdomen and pelvis without IV contrast"},
+            "reasonCode": [{"text": "Right lower quadrant pain, fever, leukocytosis. Suspected appendicitis."}]}}]}},
     }
     (card,) = cds._cards(body, "https://piq.example")
     assert card["suggestions"][0]["isRecommended"] is False
@@ -421,3 +421,306 @@ def test_a_change_is_only_proposed_to_an_exam_acr_calls_usually_appropriate():
     assert not suggests_change("CT chest abdomen and pelvis with IV contrast", None, False, "CT whole body with IV contrast", 6)
     assert suggests_change("CT chest with IV contrast", 1, True, "CT chest without IV contrast screening", 9)
     assert suggests_change("CT abdomen with IV contrast", None, False, "CT abdomen and pelvis with IV contrast", 7)
+
+
+# ---------------------------------------------------------------- the public CDS Hooks endpoint
+
+
+def _hook(text: str, reason: str | None, *, age: int = 46, patient_id: str = "ext1", prefetch: dict | None = None, **order) -> dict:
+    born = (dt.date.today() - dt.timedelta(days=age * 365 + 200)).isoformat()
+    sr = {"resourceType": "ServiceRequest", "code": {"text": text}, **({"reasonCode": [{"text": reason}]} if reason else {}), **order}
+    return {
+        "hook": "order-select", "fhirServer": "https://ehr.example.org/fhir",
+        "context": {"patientId": patient_id, "draftOrders": {"resourceType": "Bundle", "entry": [{"resource": sr}]}},
+        "prefetch": prefetch if prefetch is not None else {
+            "patient": {"resourceType": "Patient", "id": patient_id, "birthDate": born, "gender": "female"},
+            "conditions": {"resourceType": "Bundle", "entry": []}, "allergies": {"resourceType": "Bundle", "entry": []},
+            "medications": {"resourceType": "Bundle", "entry": []}, "labs": {"resourceType": "Bundle", "entry": []}},
+    }
+
+
+@pytest.fixture
+def cds_app(tmp_path, monkeypatch):
+    """The app with empty stores and no way out to another EHR's FHIR server."""
+    from fastapi.testclient import TestClient
+
+    from protocoliq import cds, server
+
+    monkeypatch.setattr(cds, "_public_https", lambda _url: False)  # prefetch only
+    monkeypatch.setattr(server, "STORE", tmp_path / "orders.json")
+    monkeypatch.setitem(server._store, "custom", [])
+    monkeypatch.setitem(server._store, "external_patients", {})
+    return TestClient(server.app), cds, server
+
+
+@pytest.mark.corpus
+def test_a_cds_preview_writes_nothing_and_only_a_trusted_signed_order_joins_the_worklist(cds_app, monkeypatch):
+    client, cds, server = cds_app
+    body = _hook("CT abdomen and pelvis with IV contrast", "Right lower quadrant pain and fever. Suspected appendicitis. marker-7c1e")
+    before = (len(server.all_orders()), dict(server._store["external_patients"]), set(server._patient_cache))
+
+    for service in ("protocoliq-order-select", "protocoliq-order-sign"):  # public callers: a preview either way
+        r = client.post(f"/cds-services/{service}", json=body)
+        (card,) = r.json()["cards"]
+        assert r.status_code == 200 and "8/9" in card["summary"]
+        assert all("/#/order/" not in link["url"] for link in card["links"]) and "nothing was saved" in card["detail"]
+    assert (len(server.all_orders()), server._store["external_patients"], set(server._patient_cache)) == before
+    assert not (server.STORE).exists()
+
+    # the ingestion token is not configured: even a caller that sends one adds nothing
+    client.post("/cds-services/protocoliq-order-sign", json=body, headers={"Authorization": "Bearer guess"})
+    assert len(server.all_orders()) == before[0]
+
+    monkeypatch.setattr(cds, "INGEST_TOKEN", "s3cret-for-this-test")
+    client.post("/cds-services/protocoliq-order-select", json=body, headers={"Authorization": "Bearer s3cret-for-this-test"})
+    assert len(server.all_orders()) == before[0]  # order-select never writes, whoever calls
+    client.post("/cds-services/protocoliq-order-sign", json=body, headers={"Authorization": "Bearer wrong"})
+    assert len(server.all_orders()) == before[0]
+    for _ in range(3):  # the EHR retries a signed order: one order, not three
+        r = client.post("/cds-services/protocoliq-order-sign", json=body, headers={"Authorization": "Bearer s3cret-for-this-test"})
+    (card,) = r.json()["cards"]
+    assert len(server.all_orders()) == before[0] + 1 and len(server._store["external_patients"]) == 1
+    assert "/#/order/ehr-" in card["links"][0]["url"]
+    assert server.all_orders()[-1].order_id.startswith("ehr-")  # and it sorts below the hospital's own worklist
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize(
+    "age, exam, reason, topic, why",
+    [
+        # the five wrong matches reported from the live endpoint, and paraphrases next to them
+        (46, "CT abdomen and pelvis with IV contrast", "RLQ pain, suspected appendicitis", "Right Lower Quadrant Pain", None),
+        (46, "CT abdomen and pelvis with IV contrast", "Fever and pain in the right lower quadrant, concern for appendicitis", "Right Lower Quadrant Pain", None),
+        (8, "CT abdomen and pelvis with IV contrast", "RLQ pain, suspected appendicitis", None, "pediatric"),
+        (5, "CT head without contrast", "Minor head trauma, GCS 15", None, "pediatric"),
+        (56, "CT head without contrast", "Minor head trauma, GCS 15", "Head Trauma", None),
+        (46, "CT chest with IV contrast", "Suspected pulmonary embolism", "Suspected Pulmonary Embolism", None),
+        (46, "CT", "pain", None, "no_region"),
+        (46, "CT with contrast", "Left flank pain, suspected kidney stone", None, "no_region"),
+        (46, "CT abdomen and pelvis with IV contrast", "pain", None, "no_indication"),
+        (46, "CT abdomen and pelvis with IV contrast", "Abdominal pain", None, "no_indication"),
+        (46, "CT abdomen and pelvis with IV contrast", None, None, "no_indication"),
+        (46, "CT knee without IV contrast", "Fall, twisting injury to the knee, cannot bear weight", "Acute Trauma to the Knee", None),
+    ],
+)
+def test_the_fast_matcher_abstains_instead_of_guessing(age, exam, reason, topic, why):
+    from protocoliq import cds
+
+    born = dt.date.today() - dt.timedelta(days=age * 365 + 200)
+    patient = PatientSummary(patient_id="p", name="T", birth_date=born, egfr=LabValue(value=90, date=dt.date.today()))
+    a = cds.quick_assessment(ImagingOrder(order_id="o", patient_id="p", text=exam, reason=reason), patient)
+    assert a["why"] == why and (a["variant"].topic if a["variant"] else None) == topic
+    if why:  # no scenario: no rating, no better exam, nothing to click
+        assert a["ordered"] is None and a["best"] is None and not a["agree"]
+    for v, _score in cds.match_scenarios(ImagingOrder(order_id="o", patient_id="p", text=exam, reason=reason), patient)[0]:
+        said = f"{reason} {exam}".lower()
+        assert "pregnan" not in v.search_text().lower() or "pregnan" in said
+        assert not cds.re.search(r"penetrating|blunt", v.search_text(), cds.re.I) or cds.re.search(r"traum|injur|fall|collision", said)
+
+
+@pytest.mark.corpus
+def test_a_pregnancy_scenario_needs_the_order_to_say_so_and_uncertain_matches_offer_no_change(cds_app):
+    client, cds, _server = cds_app
+    patient = PatientSummary(patient_id="p", name="T", birth_date=dt.date(1990, 1, 1), egfr=LabValue(value=90, date=dt.date.today()))
+    plain = cds.quick_assessment(ImagingOrder(order_id="o", patient_id="p", text="CT chest with IV contrast", reason="Suspected pulmonary embolism"), patient)
+    assert "Pregnant" not in plain["variant"].text and not plain["agree"]  # the PE scenarios disagree on CTA: no one-click change
+    preg = cds.quick_assessment(ImagingOrder(order_id="o", patient_id="p", text="CT chest with IV contrast", reason="Suspected pulmonary embolism, 24 weeks pregnant"), patient)
+    assert "Pregnant" in preg["variant"].text
+
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT chest with IV contrast", "Suspected pulmonary embolism")).json()["cards"]
+    assert "suggestions" not in card and "Consider" not in card["summary"]
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT", "pain")).json()["cards"]
+    assert "does not name a body region" in card["summary"] and "suggestions" not in card
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT head without contrast", "Minor head trauma, GCS 15", age=5)).json()["cards"]
+    assert "under 18" in card["summary"] and "/9" not in card["summary"] and "suggestions" not in card
+
+
+@pytest.mark.corpus
+def test_incomplete_prefetch_never_crashes_the_hook_or_reads_as_a_normal_record(cds_app):
+    client, _cds, _server = cds_app
+    post = lambda body: client.post("/cds-services/protocoliq-order-select", json=body)  # noqa: E731
+    exam, reason = "CT abdomen and pelvis with IV contrast", "Right lower quadrant pain and fever. Suspected appendicitis."
+    pt = {"resourceType": "Patient", "id": "ext1", "birthDate": "1975-03-02"}
+
+    # resources without ids (the reported crash), still usable: metformin is read, eGFR 22 is high risk
+    pre = {"patient": pt,
+           "medications": {"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "MedicationRequest", "medicationCodeableConcept": {"text": "Metformin 500 mg"}}}]},
+           "allergies": {"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "AllergyIntolerance", "code": {"text": "Iodinated contrast media"}, "reaction": [{"severity": "severe"}]}}]},
+           "conditions": {"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "Condition", "code": {"text": "Chronic kidney disease stage 4"}}}]},
+           "labs": {"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "Observation", "code": {"coding": [{"system": "http://loinc.org", "code": "33914-3"}]},
+                                                                      "valueQuantity": {"value": 22}, "effectiveDateTime": dt.date.today().isoformat()}}]}}
+    r = post(_hook(exam, reason, prefetch=pre))
+    (card,) = r.json()["cards"]
+    assert r.status_code == 200 and card["indicator"] == "critical" and "metformin" in card["detail"].lower() and "severe reaction" in card["detail"]
+
+    # nothing but the patient was sent: not "no allergies, normal kidneys" but "needs an eGFR", and the card says what is missing
+    r = post(_hook(exam, reason, prefetch={"patient": pt}))
+    (card,) = r.json()["cards"]
+    assert r.status_code == 200 and "Needs a current eGFR" in card["summary"]
+    assert "Not received or not readable" in card["detail"] and "AllergyIntolerance" in card["detail"] and "Observation" in card["detail"]
+
+    # an allergy entry that cannot be interpreted is flagged, not dropped
+    bad = {**pre, "allergies": {"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "AllergyIntolerance", "code": "iodine", "reaction": "hives"}}]}}
+    r = post(_hook(exam, reason, prefetch=bad))
+    (card,) = r.json()["cards"]
+    assert r.status_code == 200 and "allergy record could not be read" in card["detail"] and "AllergyIntolerance" in card["detail"]
+
+    # junk in every slot: a controlled answer, never a 500 and never a reassuring card
+    for junk in ({"patient": "x", "labs": [], "allergies": 7, "medications": {"entry": "no"}, "conditions": None}, "nonsense", []):
+        r = post(_hook(exam, reason, prefetch=junk))  # type: ignore[arg-type]
+        assert r.status_code == 200 and all("normal" not in c["summary"].lower() for c in r.json()["cards"])
+    for body in ({"context": {"patientId": 5, "draftOrders": "x"}}, {"context": []}, {"context": {"patientId": "p", "draftOrders": {"entry": [None, 3, {"resource": None}]}}}):
+        assert post(body).status_code == 200
+
+
+def test_resources_without_ids_build_a_summary_and_unreadable_ones_are_recorded():
+    from protocoliq.engine.contrast_rules import evaluate_contrast
+    from protocoliq.fhir.patient_summary import build_patient_summary
+
+    class Source:
+        data = {
+            "Condition": [{"code": {"text": "Acute kidney injury"}}],
+            "AllergyIntolerance": [{"code": {"text": "Shellfish"}}, {"code": 12, "reaction": "x"}],
+            "MedicationRequest": [{"medicationCodeableConcept": {"text": "Metformin"}}],
+            "Observation": [{"code": {"coding": [{"code": "33914-3"}]}, "valueQuantity": {"value": "not a number"}}, "junk"],
+            "ImagingStudy": [{"started": "2024-01-01"}],
+        }
+
+        def read(self, _kind, rid):
+            return {"resourceType": "Patient", "id": rid}
+
+        def search(self, kind, _params=None, max_pages=1):
+            return iter(self.data.get(kind, []))
+
+    p = build_patient_summary(Source(), "p1")
+    assert p.on_metformin and p.has_acute_kidney_injury and p.egfr is None and p.unreadable == ["AllergyIntolerance"]
+    assert all(x.resource_ref is None for x in [*p.conditions, *p.medications, *p.allergies, *p.prior_imaging])
+    d = evaluate_contrast(p, "iodinated")
+    assert "ALLERGY_UNREADABLE" in {h.rule_id for h in d.hits} and d.decision == "high_risk"
+
+
+# ---------------------------------------------------------------- an order too vague to protocol
+
+
+@pytest.mark.corpus
+def test_an_order_with_no_body_region_is_not_given_to_the_model():
+    """Only anatomy and protocol words the ACR exam list or the UW protocol names use make an exam specific:
+    an arbitrary word ("unspecified", "please", "pain") is not an exam."""
+    from protocoliq.engine.recommend import underspecified
+
+    def o(text):
+        return ImagingOrder(order_id="o", patient_id="p", text=text, reason="pain")
+
+    vague = ("CT", "CT with contrast", "CTA", "CT scan W IV CONTRAST", "CT unspecified exam", "CT please", "CT pain", "CT cancer follow-up", "CT trauma")
+    named = ("CT FLANK PAIN", "CT head", "CT urography", "CT ABDOMEN PELVIS W IV CONTRAST", "CT C/A/P", "CT stone protocol", "CT PE protocol",
+             "STROKE CODE- CT ANGIO HEAD, NECK W PERFUSION", "CTA coronary arteries", "CT enterography", "CT TAVR")
+    assert [t for t in vague if not underspecified(o(t))] == []
+    assert [t for t in named if underspecified(o(t))] == []
+    from protocoliq import worklist
+    from protocoliq.demo_orders import DEMO_ORDERS
+
+    assert [x.text for x in worklist.orders() + DEMO_ORDERS if underspecified(x)] == []  # no real order is caught
+
+
+@pytest.mark.corpus
+def test_ct_pain_gets_a_request_to_clarify_not_a_flank_pain_protocol(tmp_path, monkeypatch):
+    from protocoliq.engine import recommend as rec
+
+    class NoModel:
+        def __getattr__(self, name):
+            raise AssertionError("the model must not be called for an order that names no body region")
+
+    monkeypatch.setattr(rec, "CACHE_DIR", tmp_path)
+    patient = PatientSummary(patient_id="p", name="T", birth_date=dt.date(1980, 1, 1), egfr=LabValue(value=90, date=dt.date.today()))
+    order = ImagingOrder(order_id="o1", patient_id="p", text="CT", reason="pain")
+    r = rec.recommend(order, patient, client=NoModel()).recommendation
+    assert r.needs_clarification and r.protocol.value is None and r.exam.value is None and not r.settings
+    assert rec.load_cached(order, patient).recommendation.needs_clarification  # the approval check can read it
+
+    # a properly specified flank-pain order is still protocoled the usual way (the model is reached)
+    with pytest.raises(AssertionError, match="must not be called"):
+        rec.recommend(ImagingOrder(order_id="o2", patient_id="p", text="CT FLANK PAIN", reason="Left flank pain, stone suspected"), patient, client=NoModel())
+
+
+def test_an_unclear_order_is_approved_only_with_a_chosen_protocol_a_note_and_the_review(tmp_path, monkeypatch):
+    written: list[dict] = []
+    healthy = PatientSummary(patient_id="p1", name="T", egfr=LabValue(value=90, date=dt.date.today()))
+    order = ImagingOrder(order_id="t-ct", patient_id="p1", text="CT", reason="pain")
+    client, server = _approval_client(tmp_path, monkeypatch, healthy, order, written)
+    monkeypatch.setattr(server, "_evidence_gaps", lambda _o, _p: ["The order names no body region or protocol: the exam and protocol were chosen by hand."])
+    url = "/api/orders/t-ct/approve"
+    assert client.post(url, json={"exam": "CT"}).status_code == 409  # one click does nothing
+    assert client.post(url, json={"exam": "CT", "evidence_acknowledged": True}).status_code == 409  # a tick alone is not a selection
+    assert client.post(url, json={"exam": "CT", "evidence_acknowledged": True, "protocol": "Abd/Pelvis - Flank Pain", "note": "  "}).status_code == 409
+    assert written == []
+    ok = client.post(url, json={"exam": "CT", "evidence_acknowledged": True, "protocol": "Abd/Pelvis - Flank Pain", "ge_numbers": "6.10",
+                                "note": "Spoke to Dr. A: left flank pain, stone protocol intended."})
+    assert ok.status_code == 200 and any("chosen by hand" in n["text"] for n in written[0]["note"])
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize(
+    "exam, reason, topic, never",
+    [
+        # what an order rules out is not its indication ...
+        ("CT chest with IV contrast", "Suspected pulmonary embolism. Not pregnant.", "Suspected Pulmonary Embolism", "pregnan"),
+        ("CT chest with IV contrast", "Suspected pulmonary embolism, chest pain for 2 weeks", "Suspected Pulmonary Embolism", "pregnan"),
+        ("CT abdomen pelvis with IV contrast", "Painless hematuria. No history of trauma.", "Hematuria", "trauma"),
+        ("CT head without contrast", "Sudden severe headache, worst of life, nontraumatic", "Headache", "trauma"),
+        # ... and the positive counterparts still find their scenario
+        ("CT chest with IV contrast", "Suspected pulmonary embolism, pregnant 24 weeks", "Suspected Pulmonary Embolism", None),
+        ("CT abdomen pelvis with IV contrast", "Hematuria after a stab wound to the flank, penetrating trauma", "Penetrating Trauma-Abdomen and Pelvis", None),
+        ("CT head without contrast", "Fall with head strike, no loss of consciousness", "Head Trauma", None),
+        # sharing a word with one scenario's text is not being about its topic
+        ("CT C/A/P with contrast", "Lymphoma, restaging after chemotherapy", None, "liver"),
+    ],
+)
+def test_negated_context_is_not_context_and_a_scenario_must_be_about_the_indication(exam, reason, topic, never):
+    from protocoliq import cds
+
+    patient = PatientSummary(patient_id="p", name="T", birth_date=dt.date(1980, 1, 1), egfr=LabValue(value=90, date=dt.date.today()))
+    a = cds.quick_assessment(ImagingOrder(order_id="o", patient_id="p", text=exam, reason=reason), patient)
+    assert (a["variant"].topic if a["variant"] else None) == topic
+    if never:
+        assert all(never not in v.search_text().lower().replace("nontraumatic", "") for v in a["near"])
+    if "pregnant 24" in reason:
+        assert "Pregnant" in a["variant"].text
+
+
+@pytest.mark.corpus
+def test_the_card_does_not_name_one_scenario_when_the_order_fits_several(cds_app):
+    """ "Suspected pulmonary embolism" does not say the pretest probability: the card must not say "high"."""
+    client, _cds, _server = cds_app
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT chest with IV contrast", "Suspected pulmonary embolism. Not pregnant.")).json()["cards"]
+    text = card["extension"]["protocoliq"]["summary"] + card["detail"]
+    assert "High pretest" not in text and "Pregnant" not in text and "Likely ACR scenario" not in text and "suggestions" not in card
+    assert "depending on the exact scenario" in text and "Suspected Pulmonary Embolism" in text
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT chest with IV contrast", "Suspected pulmonary embolism, high pretest probability")).json()["cards"]
+    assert "High pretest probability" in card["detail"] and card["suggestions"][0]["label"] == "Change to CTA pulmonary arteries with IV contrast"
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT unspecified exam", "pain")).json()["cards"]
+    assert "does not name a body region" in card["summary"]
+
+
+def test_one_lab_selector_for_summary_trend_and_rules_and_same_time_conflicts_are_shown(monkeypatch):
+    """Two creatinine results stamped with the very same time (as on a demo patient): every view picks the same
+    one, the one indicating worse kidney function, and says there is a conflict. The source is not rewritten."""
+    from protocoliq import server
+    from protocoliq.fhir.patient_summary import _latest_lab
+
+    def obs(code, value, when):
+        return {"resourceType": "Observation", "id": f"{code}-{value}", "code": {"coding": [{"code": code}]},
+                "valueQuantity": {"value": value, "unit": "x"}, "effectiveDateTime": when}
+
+    labs = [obs("2160-0", 2.0373, "2026-11-11T08:00:00Z"), obs("2160-0", 3.5, "2026-11-11T08:00:00Z"), obs("2160-0", 5.65, "2026-10-14T08:00:00Z"),
+            obs("33914-3", 56.4, "2026-11-11T08:00:00Z"), obs("33914-3", 28.0, "2026-11-11T08:00:00Z"), obs("33914-3", 20.0, "2026-11-11T07:00:00Z")]
+    for order in (labs, labs[::-1]):  # whatever order the server returns them in
+        cr = _latest_lab(order, {"2160-0"}, worse="high")
+        eg = _latest_lab(order, {"33914-3"}, worse="low")
+        assert (cr.value, cr.also) == (3.5, [2.04]) and (eg.value, eg.also) == (28.0, [56.4])
+
+        monkeypatch.setattr(server.fhir, "search", lambda *_a, _o=order, **_k: iter(_o))
+        monkeypatch.setattr(server, "_labs_cache", {})
+        series = server._labs("p-conflict")
+        assert series["creatinine"][-1] == {"date": "2026-11-11", "value": 3.5, "conflict": True}  # the trend's last point is the summary's value
+        assert series["egfr"][-1] == {"date": "2026-11-11", "value": 28.0, "conflict": True}
+        assert [p["value"] for p in series["creatinine"]] == [5.65, 2.04, 3.5] and series["creatinine"][0]["conflict"] is False

@@ -2,7 +2,7 @@
 // quoted words highlighted; ACR Appropriateness rows show as the rating table they come from. The same view
 // is used docked beside a proposal (wide screens) and as a drawer (everywhere else).
 import { BadgeCheck, ChevronDown, ExternalLink, FileText, Maximize2, Minimize2, TriangleAlert } from "lucide-react";
-import { createContext, useEffect, useMemo, useState } from "react";
+import { createContext, useMemo, useState } from "react";
 import type { Passage } from "./api";
 import { ExamName } from "./exam";
 import { Rating } from "./Parts";
@@ -34,10 +34,12 @@ const KIND_LABEL: Record<Kind, string> = {
 /* ---------------------------------------------------------------- PDF page */
 
 function PdfEvidence({ passage, quote, full }: { passage: Passage; quote?: string | null; full: boolean }) {
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Which image has loaded (or failed) is remembered by its address, not reset in an effect: a page already in the
+  // browser's cache fires its load event before a reset effect would run, and the page then stayed hidden for good.
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = `/api/evidence/page.jpg?pid=${encodeURIComponent(passage.id)}&q=${encodeURIComponent(quote ?? "")}${full ? "&full=1" : ""}`;
-  useEffect(() => { setLoaded(false); setFailed(false); }, [src]);
+  const loaded = loadedSrc === src, failed = failedSrc === src;
   return (
     <div>
       <div className={cx("relative overflow-hidden rounded-[2px] bg-white shadow-lift ring-1 ring-rule", full && "max-h-[70vh] overflow-y-auto")}>
@@ -47,7 +49,8 @@ function PdfEvidence({ passage, quote, full }: { passage: Passage; quote?: strin
         ) : (
           <img key={src} src={src}
             alt={`${passage.doc}, page ${passage.page ?? ""}${quote ? `, with the quoted text highlighted: ${quote}` : ""}`}
-            onLoad={() => setLoaded(true)} onError={() => setFailed(true)}
+            ref={(img) => { if (img?.complete && img.naturalWidth > 0) setLoadedSrc(src); }}
+            onLoad={() => setLoadedSrc(src)} onError={() => setFailedSrc(src)}
             className={cx("block w-full transition-opacity duration-200", loaded ? "opacity-100" : "absolute inset-0 opacity-0")} />
         )}
       </div>

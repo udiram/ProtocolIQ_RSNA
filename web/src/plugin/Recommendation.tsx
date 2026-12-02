@@ -167,6 +167,7 @@ const highRisk = (d: ContrastDecision | null | undefined) => (d && d.agent !== "
 function evidenceGaps(rec: RecResult["recommendation"]): string[] {
   const cited = [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null));
   const missing = cited.filter((f) => f.status !== "supported").length;
+  if (rec.needs_clarification) return ["the order names no body region, so the exam and protocol are my own choice"];
   return [
     ...(rec.exam.value ? [] : ["no ACR scenario matched, so the exam is unchecked against ACR"]),
     ...(rec.protocol.value ? [] : ["no UW protocol matched"]),
@@ -199,7 +200,8 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
   ];
   const protos = [rec.protocol.value, ...rec.protocol_alternatives].filter(Boolean) as ProtocolRef[];
   const [exam, setExam] = useState(rec.change_suggested && exams[0] ? exams[0].v : brief.order.text);
-  const [proto, setProto] = useState<string | null>(protos[0]?.id ?? null);
+  const unclear = !!rec.needs_clarification; // nothing was proposed: the protocol and the reason for it are the radiologist's
+  const [proto, setProto] = useState<string | null>(unclear ? null : protos[0]?.id ?? null);
   const [note, setNote] = useState("");
   const [ack, setAck] = useState(false);
   // the contrast answer for the exam chosen here, which may not be the one the proposal led with
@@ -209,7 +211,7 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
   const opt = (active: boolean) => cx("flex cursor-pointer items-center gap-3 border-b border-rule px-2 py-2.5 transition-colors", active ? "bg-guest-soft" : "hover:bg-hover");
   return (
     <Sheet open={open} onClose={onClose} title="Edit before approving"
-      footer={<div className="flex items-center justify-between gap-3"><span className="text-meta text-mute">Your choices replace the proposal.</span><Button variant="primary" loading={busy} disabled={risks.length + gaps.length > 0 && !ack} onClick={() => onApprove({ exam, protocolId: proto, note, ack })} icon={<Check className="size-4" />}>Approve</Button></div>}>
+      footer={<div className="flex items-center justify-between gap-3"><span className="text-meta text-mute">{unclear ? "Choose a protocol and say which exam is meant." : "Your choices replace the proposal."}</span><Button variant="primary" loading={busy} disabled={(risks.length + gaps.length > 0 && !ack) || (unclear && (!proto || !note.trim()))} onClick={() => onApprove({ exam, protocolId: proto, note, ack })} icon={<Check className="size-4" />}>Approve</Button></div>}>
       <fieldset>
         <legend className="text-meta font-semibold text-mute">CT exam</legend>
         <div className="mt-1.5 border-t-2 border-ink">
@@ -238,7 +240,7 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
       </fieldset>
       {risks.length + gaps.length > 0 && <div className="mt-6"><ReviewAck risks={risks} gaps={gaps} checked={ack} onChange={setAck} /></div>}
       <label className="mt-6 block">
-        <span className="text-meta font-semibold text-mute">Note to the technologist</span>
+        <span className="text-meta font-semibold text-mute">{unclear ? "Which exam is meant, and why (required)" : "Note to the technologist"}</span>
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
           placeholder="Optional, e.g. confirm weight before choosing the dual-energy protocol."
           className={cx(inputCls, "mt-1.5 resize-none py-2.5")} />
@@ -370,6 +372,7 @@ export function Recommendation({
             detail: covers
               ? <>It includes <ExamName text={best.procedure} />, which ACR rates {nine(best.rating)}</>
               : <>ACR rates <ExamName text={(ordered ?? best).procedure} /> {nine((ordered ?? best).rating)}</> }
+    : rec?.needs_clarification ? { status: "warn", flag: <Flag tone="warn">Unclear order</Flag>, answer: "Not checked: the order names no body region", detail: "Ask the ordering clinician which exam is meant" }
     : live?.exam ? noMatch
     : live ? { status: "running", answer: live.step === "model" ? "Choosing the best-rated CT…" : "Finding the ACR scenario…" }
     : rec ? noMatch
@@ -377,7 +380,9 @@ export function Recommendation({
 
   const pre = preContrast && brief.patient?.agent === "iodinated" ? preContrast : null;
   const c = contrast ? contrastAnswer(contrast) : pre ? contrastAnswer(pre) : null;
-  const row2: RowData = c
+  const row2: RowData = rec?.needs_clarification
+    ? { status: "neutral", answer: "Not decided until the exam is clear", detail: "Contrast is checked for the exam once it is named" }
+    : c
     ? { status: c.status, flag: c.flag && (c.status === "risk" || c.status === "warn") ? <Flag tone={c.status}>{c.flag}</Flag> : undefined, answer: c.answer,
         detail: contrast ? (contrast.agent === "none" ? "Kidney function and allergies don't limit a non-contrast CT" : reasonLine(contrast)) : reasonLine(pre!) }
     : { status: live ? "running" : "pending", answer: "Checking kidneys and allergies…" };
@@ -386,12 +391,13 @@ export function Recommendation({
   const row3: RowData = protocol
     ? { status: protoUnverified ? "warn" : rec ? "ok" : "accent", flag: protoUnverified ? <Flag tone="warn">Check the source</Flag> : undefined, answer: <ExamName text={protocol.name} />,
         detail: <>GE #{protocol.ge_numbers.split("/")[0]}{phases && phases.length ? <> · {phaseLine(phases, contrast?.agent ?? "iodinated")}</> : live ? " · reading the phases…" : ""}</> }
-    : { status: live ? "running" : "pending", answer: live ? "Picking the UW protocol…" : rec ? "No UW protocol matched" : "Not chosen yet" };
+    : { status: live ? "running" : "pending", answer: live ? "Picking the UW protocol…" : rec?.needs_clarification ? "None proposed until the exam is clear" : rec ? "No UW protocol matched" : "Not chosen yet" };
   const rows = [row1, row2, row3];
 
   // the one line a reader needs first: is there anything to decide before approving?
   const issues: string[] = [];
-  if (rec) {
+  if (rec?.needs_clarification) issues.push("the order names no body region");
+  else if (rec) {
     const d = contrast && contrast.agent !== "none" ? contrast.decision : null;
     if (d === "high_risk") issues.push("contrast is high risk");
     if (change) issues.push("a different exam is suggested");
@@ -408,6 +414,7 @@ export function Recommendation({
   const risks = rec ? highRisk(contrast) : [];
   const gaps = rec ? evidenceGaps(rec) : [];
   const mustAck = risks.length + gaps.length > 0;
+  const unclear = !!rec?.needs_clarification;
 
   const cited = rec ? [rec.acr_variant, rec.exam, rec.protocol, rec.phases, ...rec.settings].filter((f) => (Array.isArray(f.value) ? f.value.length > 0 : f.value != null)) : [];
   const unsupported = cited.filter((f) => f.status !== "supported").length;
@@ -468,7 +475,7 @@ export function Recommendation({
           )}
           {rec && !live && (
             <>
-              {unsupported
+              {cited.length === 0 ? null : unsupported
                 ? <span className="flex items-center gap-2 whitespace-nowrap font-semibold" title="A quote that is not on its page has not been checked by anyone yet"><Flag tone="risk">{unsupported} not found</Flag>{cited.length - unsupported} of {cited.length} quotes found on page</span>
                 : <span className="flex items-center gap-1.5 whitespace-nowrap font-semibold text-guest" title="Every quote was found word for word on the page it cites. This checks the citation, not the clinical choice: that is your review."><BadgeCheck className="size-4" aria-hidden />{cited.length} of {cited.length} quotes found on page</span>}
               <IconButton label="Re-run live" className="-ml-2" onClick={() => run(true)}><RotateCcw className="size-4" aria-hidden /></IconButton>
@@ -522,16 +529,17 @@ export function Recommendation({
         </div>
       ) : (
         <>
-          {mustAck && <div className="mb-2.5"><ReviewAck risks={risks} gaps={gaps} checked={ack} onChange={(v) => { setAck(v); setError(null); }} /></div>}
+          {mustAck && !unclear && <div className="mb-2.5"><ReviewAck risks={risks} gaps={gaps} checked={ack} onChange={(v) => { setAck(v); setError(null); }} /></div>}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-            <Button variant="primary" size="lg" loading={approving} disabled={!rec || !!live || (mustAck && !ack)}
-              title={mustAck && !ack ? "Tick the review box first" : undefined}
+            <Button variant="primary" size="lg" loading={approving} disabled={!rec || !!live || unclear || (mustAck && !ack)}
+              title={unclear ? "Nothing was proposed. Use Edit to choose a protocol yourself." : mustAck && !ack ? "Tick the review box first" : undefined}
               onClick={() => rec && approve({ exam: change && best ? best.procedure : brief.order.text, protocolId: rec.protocol.value?.id ?? null, note: "", ack })} icon={<Check className="size-4" strokeWidth={3} />}>
               {change ? "Approve with exam change" : "Approve protocol"}
             </Button>
             <Button size="lg" disabled={!rec || !!live} onClick={() => setEditOpen(true)} icon={<Pencil className="size-3.5" />}>Edit</Button>
             <span className="ml-auto hidden text-right text-meta text-mute sm:block">
-              {rec && change && best
+              {unclear ? "Nothing to approve yet. Ask which exam is meant, or use Edit to choose a protocol and say why."
+                : rec && change && best
                 ? <>Approving changes the order to <ExamName text={best.procedure} />. Edit to keep it as written.</>
                 : "Decision support. Approving writes the protocol to the order in FHIR."}
             </span>

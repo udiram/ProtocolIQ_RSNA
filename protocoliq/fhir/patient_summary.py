@@ -101,23 +101,62 @@ def _mrn(p: dict) -> str | None:
 
 
 
-def _latest_lab(obs: list[dict], codes: set[str]) -> LabValue | None:
+def _ref(kind: str, r: dict) -> str | None:
+    """'Observation/123', or None for a resource sent without an id (a CDS Hooks prefetch may leave it out)."""
+    return f"{kind}/{r['id']}" if r.get("id") else None
+
+
+def _readable(kind: str, items: list, convert, unreadable: list[str]) -> list:
+    """Convert each resource, keeping the usable ones. One that cannot be interpreted is not dropped in silence:
+    its type is recorded, so the contrast rules and the card can say the record is incomplete instead of
+    treating a missing allergy or lab as a normal one."""
+    out = []
+    for r in items:
+        try:
+            out.append(convert(r))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            unreadable.append(kind)
+    return out
+
+
+def _number(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def lab_key(when: str, value: float, worse: str | None) -> tuple[str, float]:
+    """The one ordering every view of a lab uses (chart summary, results trend, contrast rules): by time, and for
+    two results with the very same timestamp the one that says worse kidney function comes last and is the one
+    used ("low" for eGFR, "high" for creatinine). The source results are never changed; a same-time conflict is
+    shown as one."""
+    return (when, value if worse == "high" else -value if worse == "low" else 0.0)
+
+
+def _latest_lab(obs: list[dict], codes: set[str], worse: str | None = None) -> LabValue | None:
     best: tuple[str, dict, str] | None = None
+    seen: list[tuple[str, float]] = []
     for o in obs:
-        code = next((c["code"] for c in o.get("code", {}).get("coding", []) if c.get("code") in codes), None)
+        if not isinstance(o, dict) or not isinstance(o.get("code") or {}, dict):
+            continue
+        code = next((c["code"] for c in (o.get("code") or {}).get("coding", []) if isinstance(c, dict) and c.get("code") in codes), None)
         vq = o.get("valueQuantity")
-        if not code or not vq or vq.get("value") is None:
+        if not code or not isinstance(vq, dict) or _number(vq.get("value")) is None:
             continue
         when = o.get("effectiveDateTime") or o.get("issued") or ""
-        if best is None or when > best[0]:
+        value = _number(vq.get("value"))
+        seen.append((when, value))
+        if best is None or lab_key(when, value, worse) > lab_key(best[0], _number(best[1]["valueQuantity"]["value"]), worse):
             best = (when, o, code)
     if best is None:
         return None
     when, o, code = best
     vq = o["valueQuantity"]
+    value = _number(vq["value"])
     return LabValue(
-        value=float(vq["value"]), unit=vq.get("unit"), date=_date(when), loinc=code,
-        resource_ref=f"Observation/{o['id']}",
+        value=value, unit=vq.get("unit"), date=_date(when), loinc=code, resource_ref=_ref("Observation", o),
+        also=sorted({round(v, 2) for w, v in seen if w == when and round(v, 2) != round(value, 2)}),
     )
 
 
@@ -137,7 +176,7 @@ def _allergy(a: dict) -> Allergy:
         reactions=[r for r in reactions if r], reaction_severity=worst,
         is_iodinated_contrast=any(t in substance.lower() for t in IODINATED_CONTRAST_TERMS),
         is_gadolinium_contrast=any(t in substance.lower() for t in GADOLINIUM_TERMS),
-        resource_ref=f"AllergyIntolerance/{a['id']}",
+        resource_ref=_ref("AllergyIntolerance", a),
     )
 
 
@@ -146,7 +185,7 @@ def _medication(m: dict) -> CodedItem:
     code, system = _cc_first(concept)
     return CodedItem(
         display=_cc_text(concept) or "unknown medication", code=code, system=system,
-        date=_date(m.get("authoredOn")), resource_ref=f"MedicationRequest/{m['id']}",
+        date=_date(m.get("authoredOn")), resource_ref=_ref("MedicationRequest", m),
     )
 
 
@@ -160,7 +199,7 @@ def _prior_study(s: dict) -> PriorStudy:
     ) or ", ".join(filter(None, [se.get("description") for se in s.get("series", [])]))
     return PriorStudy(
         date=_date(s.get("started")), description=desc or "Imaging study",
-        modality="/".join(filter(None, mods)) or None, resource_ref=f"ImagingStudy/{s['id']}",
+        modality="/".join(filter(None, mods)) or None, resource_ref=_ref("ImagingStudy", s),
     )
 
 
@@ -174,15 +213,20 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
     vitals_raw = list(client.search("Observation", {**q, "code": ",".join(sorted(WEIGHT_LOINC | HEIGHT_LOINC | BMI_LOINC))}, max_pages=2))
     studies_raw = list(client.search("ImagingStudy", q, max_pages=1))
 
-    conditions = [
-        CodedItem(
+    unreadable: list[str] = []
+
+    def _condition(c: dict) -> CodedItem | None:
+        if not (_is_active(c) and _cc_text(c.get("code"))):
+            return None
+        return CodedItem(
             display=_cc_text(c.get("code")), code=_cc_first(c.get("code"))[0], system=_cc_first(c.get("code"))[1],
-            date=_date(c.get("onsetDateTime") or c.get("recordedDate")), resource_ref=f"Condition/{c['id']}",
+            date=_date(c.get("onsetDateTime") or c.get("recordedDate")), resource_ref=_ref("Condition", c),
         )
-        for c in conditions_raw
-        if _is_active(c) and _cc_text(c.get("code"))
-    ]
-    meds = [_medication(m) for m in meds_raw]
+
+    conditions = [c for c in _readable("Condition", conditions_raw, _condition, unreadable) if c]
+    meds = _readable("MedicationRequest", meds_raw, _medication, unreadable)
+    allergies = [a for a in _readable("AllergyIntolerance", allergies_raw, lambda a: _allergy(a) if _is_active(a) else None, unreadable) if a]
+    studies = _readable("ImagingStudy", studies_raw, _prior_study, unreadable)
     cond_text = " | ".join(c.display.lower() for c in conditions)
     weight, height, bmi = (_latest_lab(vitals_raw, c) for c in (WEIGHT_LOINC, HEIGHT_LOINC, BMI_LOINC))
     weight_kg = _to_kg(weight)
@@ -196,16 +240,17 @@ def build_patient_summary(client: FhirClient, patient_id: str) -> PatientSummary
         birth_date=_date(patient.get("birthDate")),
         sex=patient.get("gender"),
         conditions=conditions,
-        allergies=[_allergy(a) for a in allergies_raw if _is_active(a)],
-        egfr=_latest_lab(labs_raw, EGFR_LOINC),
-        creatinine=_latest_lab(labs_raw, CREATININE_LOINC),
+        allergies=allergies,
+        unreadable=sorted(set(unreadable)),
+        egfr=_latest_lab(labs_raw, EGFR_LOINC, worse="low"),
+        creatinine=_latest_lab(labs_raw, CREATININE_LOINC, worse="high"),
         medications=meds,
         on_metformin=any("metformin" in m.display.lower() for m in meds),
         on_dialysis=any(t in cond_text for t in DIALYSIS_TERMS),
         has_acute_kidney_injury=any(t in cond_text for t in AKI_TERMS),
-        prior_imaging=sorted((_prior_study(s) for s in studies_raw), key=lambda s: s.date or dt.date.min, reverse=True),
+        prior_imaging=sorted(studies, key=lambda s: s.date or dt.date.min, reverse=True),
         mrn=_mrn(patient),
-        identifiers=list(dict.fromkeys(i["value"] for i in patient.get("identifier", []) if i.get("value"))),
+        identifiers=list(dict.fromkeys(i["value"] for i in patient.get("identifier", []) if isinstance(i, dict) and i.get("value"))),
         weight_kg=weight_kg, height_cm=height_cm, bmi=bmi_v, weight_date=weight.date if weight else None,
     )
 

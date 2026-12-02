@@ -29,6 +29,7 @@ from protocoliq.config import DATA_DIR
 from protocoliq.engine.contrast_rules import (
     contrast_agent_for,
     evaluate_contrast,
+    exam_regions,
     is_ct,
     normalize_exam,
     order_covers,
@@ -37,7 +38,7 @@ from protocoliq.engine.contrast_rules import (
 from protocoliq.engine.validate import validate_recommendation
 from protocoliq.kb.acr import AcrVariant, to_passages
 from protocoliq.kb.contrast_manual import load_rule_passages
-from protocoliq.kb.search import for_weight, search_acr, search_uw, with_siblings
+from protocoliq.kb.search import exam_words, for_weight, search_acr, search_uw, with_siblings
 from protocoliq.kb.uw_manual import UwProtocol, instructions_passage, protocol_passages
 from protocoliq.models import (
     AcrRow,
@@ -432,6 +433,9 @@ def recommend(
     today = today or config.today()
     emit = emit or (lambda _e, _d: None)
 
+    if why := underspecified(order):
+        return _ask_for_clarification(order, patient, why, today, t0)
+
     if use_cache and (hit := load_cached(order, patient)):
         emit("stage", {"step": "cache", "label": "Loaded saved proposal"})
         return hit
@@ -506,6 +510,35 @@ def recommend(
         elapsed_ms=int((time.monotonic() - t0) * 1000), created_at=dt.datetime.now(dt.UTC).isoformat(),
     )
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    out = CACHE_DIR / f"{cache_key(order, patient)}.json"
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(result.model_dump_json())
+    tmp.replace(out)
+    return result
+
+
+def underspecified(order: ImagingOrder) -> str | None:
+    """Why this order cannot be protocoled as written, or None. An exam that names no body region and no
+    protocol ("CT", "CT with contrast") gives a model nothing to choose from but the reason's loosest word, and it
+    will still choose: "pain" became a flank-pain protocol with every quote found on its page. So it is not asked."""
+    if exam_regions(order.text) or exam_words(order.text):
+        return None
+    return ("The order does not name a body region or a protocol, so no exam and no protocol are proposed. "
+            "Ask the ordering clinician which exam is meant, or choose a protocol yourself under Edit and say why.")
+
+
+def _ask_for_clarification(order: ImagingOrder, patient: PatientSummary, why: str, today: dt.date, t0: float) -> RecommendationResult:
+    """No model call. The protocols search finds are offered for a documented manual choice, none preselected."""
+    age = age_years(patient.birth_date, today)
+    _variants, protocols, _passages = gather_candidates(order, pediatric=age is not None and age < 18, weight_lb=patient.weight_lb)
+    contrast = evaluate_contrast(patient, contrast_agent_for(order.text), today=today, priority=order.priority)
+    rec = Recommendation(order_id=order.order_id, contrast=contrast, contrast_ordered=contrast, rationale=why,
+                         needs_clarification=why, protocol_alternatives=[_ref(p) for p in protocols])
+    result = RecommendationResult(
+        recommendation=rec, passages={}, candidates=Candidates(acr=[], uw=[_ref(p) for p in protocols]),
+        model="none", usage={}, elapsed_ms=int((time.monotonic() - t0) * 1000), created_at=dt.datetime.now(dt.UTC).isoformat(),
+    )
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)  # saved like any proposal, so the approval check can read it
     out = CACHE_DIR / f"{cache_key(order, patient)}.json"
     tmp = out.with_suffix(".tmp")
     tmp.write_text(result.model_dump_json())

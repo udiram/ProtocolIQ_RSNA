@@ -9,6 +9,8 @@ export interface Lab {
   date?: string | null;
   loinc?: string | null;
   resource_ref?: string | null;
+  /** Other values recorded at the very same time: a conflict in the source record. The worse one is `value`. */
+  also?: number[];
 }
 
 export interface RuleHit {
@@ -63,6 +65,8 @@ export interface Phase {
 
 export interface Recommendation {
   order_id: string;
+  /** The order names no body region or protocol: nothing is proposed, and this says what to do instead. */
+  needs_clarification?: string | null;
   acr_topic: Cited<string | null>;
   acr_variant: Cited<string | null>;
   acr_table: AcrRow[];
@@ -297,6 +301,8 @@ export interface CensusPatient {
 export interface LabPoint {
   date: string;
   value: number;
+  /** Another result of the same test was recorded for the very same time with a different value. */
+  conflict?: boolean;
 }
 
 export interface CdsCard {

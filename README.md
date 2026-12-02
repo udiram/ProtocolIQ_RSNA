@@ -124,6 +124,10 @@ Design choices that make the output checkable:
 - **Quotes are verified.** [`engine/validate.py`](protocoliq/engine/validate.py) checks each cited passage against the
   source page text; unsupported fields are flagged rather than hidden.
 - **Small, inspectable retrieval.** BM25 over the ACR scenarios and UW protocols, no vector database.
+- **Asks instead of guessing.** An order with no body region or protocol in it ("CT", "pain") gets no model call: the
+  plugin asks for clarification, and approving it needs a hand-picked protocol, a note and the review tick.
+- **One source of truth for labs.** The chart summary, the results trend and the contrast rules read kidney labs through
+  the same selector; two values recorded at the same time are shown as a conflict, and the worse one is used.
 - **Degrades gracefully.** If the SIIM server or the model is unavailable, the app reads a saved snapshot and says so in
   the header ("snapshot") or on the proposal ("saved"); contrast is always re-checked by the rules.
 
@@ -136,6 +140,13 @@ CDS Hooks sandbox) can call it:
   conditions, allergies, medications and kidney labs.
 - The hook answers in about 0.2 s from the rating tables and contrast rules alone; the language model runs only in the
   plugin. When a better-rated exam needs contrast the order did not, the card checks the patient against that exam too.
+- **It abstains rather than guesses.** No rating is given for patients under 18 (only adult ACR tables are loaded), for
+  an exam that names no body region, for an indication too general to match, or when no ACR topic is about the
+  indication. Negated context ("not pregnant", "no history of trauma") is ignored, and a one-click change is offered only
+  when every scenario that fits agrees. Anything the EHR did not send, or sent unreadable, is listed on the card instead
+  of being read as "none on record".
+- **Read-only by default.** `order-select` never writes. `order-sign` adds an order to the worklist only when the caller
+  sends `Authorization: Bearer <CDS_INGEST_TOKEN>`; with the variable unset, nothing from outside can add orders.
 - CORS preflights are answered for browser clients, and the hook only calls back to public FHIR servers.
 
 It reads **FHIR R5** (patients, labs, allergies, medications, conditions), writes orders and approvals back as
@@ -202,6 +213,7 @@ All settings are read from `.env` (see [`.env.example`](.env.example)):
 | `APP_PASSWORD` | no | Require a team password to open the app |
 | `SESSION_SECRET` | no | Signs the login cookie (defaults to `APP_PASSWORD`) |
 | `PUBLIC_URL` | no | Base URL that CDS cards link back to |
+| `CDS_INGEST_TOKEN` | no | Lets an outside EHR add orders through `order-sign` (unset: the hook is read-only) |
 | `APP_TZ` | no | Hospital time zone for "today", order times and lab ages (default `America/Chicago`) |
 | `CORPUS_DIR` | no | Where the source documents live (default `corpus/`) |
 

@@ -114,3 +114,9 @@ def test_the_emergency_rules_quote_the_manual():
     assert h.citation_id == "acrcm:emergent_defer_egfr" and "defer eGFR screening" in h.quote and "p.46" in h.source
     lt = next(h for h in evaluate_contrast(patient(20), today=TODAY, priority="stat").hits if h.rule_id == "LIFE_THREATENING")
     assert "should not be withheld" in lt.quote and "p.48" in lt.source
+
+
+def test_metformin_with_unknown_kidney_function_is_not_called_safe():
+    d = evaluate_contrast(patient(None, on_metformin=True), today=TODAY)
+    assert "METFORMIN_UNKNOWN" in ids(d) and "METFORMIN_CONTINUE" not in ids(d) and d.decision == "needs_data"
+    assert "METFORMIN_CONTINUE" in ids(evaluate_contrast(patient(60, on_metformin=True), today=TODAY))

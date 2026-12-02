@@ -180,11 +180,11 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
         <dl className="flex gap-8">
           <div>
             <dt><Label>Latest eGFR</Label></dt>
-            <dd className="text-lead font-extrabold">{p.egfr ? p.egfr.value.toFixed(0) : "None"} <span className="text-ui font-normal text-mute">{p.egfr ? `mL/min · ${fmtDate(p.egfr.date)} · ${fmtAge(daysSince(p.egfr.date))}` : "on record"}</span></dd>
+            <dd className="text-lead font-extrabold">{p.egfr ? p.egfr.value.toFixed(0) : "None"} <span className="text-ui font-normal text-mute">{p.egfr ? `mL/min · ${fmtDate(p.egfr.date)} · ${fmtAge(daysSince(p.egfr.date))}` : "on record"}</span>{conflict(p.egfr)}</dd>
           </div>
           <div>
             <dt><Label>Creatinine</Label></dt>
-            <dd className="text-lead font-extrabold">{p.creatinine ? p.creatinine.value.toFixed(2) : "None"} <span className="text-ui font-normal text-mute">{p.creatinine ? `${p.creatinine.unit ?? "mg/dL"}` : "on record"}</span></dd>
+            <dd className="text-lead font-extrabold">{p.creatinine ? p.creatinine.value.toFixed(2) : "None"} <span className="text-ui font-normal text-mute">{p.creatinine ? `${p.creatinine.unit ?? "mg/dL"} · ${fmtDate(p.creatinine.date)}` : "on record"}</span>{conflict(p.creatinine)}</dd>
           </div>
         </dl>
         <div className="mt-3">{labs ? <LineChart points={labs.egfr} unit="mL/min" bands={[{ at: 45, label: "45 precautions", tone: "warn" }, { at: 30, label: "30 high risk", tone: "risk" }]} /> : <Skeleton className="h-28" />}</div>
@@ -219,9 +219,16 @@ function Summary({ data, labs, orders, onOpenOrder, onTab }: {
   );
 }
 
+/** Two different values recorded for the same time: say so, and say which one is used. */
+function conflict(lab: { value: number; also?: number[] } | null) {
+  if (!lab?.also?.length) return null;
+  return <Flag tone="warn" className="ml-2 align-[2px]" title={`The record also holds ${lab.also.join(", ")} for the same time. The value indicating worse kidney function is used.`}>Conflicting result: {lab.also.join(", ")}</Flag>;
+}
+
 function Results({ labs }: { labs: { egfr: LabPoint[]; creatinine: LabPoint[] } | null }) {
   if (!labs) return <Skeleton className="h-64" />;
-  const all = [...labs.egfr.map((x) => ({ ...x, t: "eGFR" })), ...labs.creatinine.map((x) => ({ ...x, t: "Creatinine" }))].sort((a, b) => b.date.localeCompare(a.date));
+  const newest = (pts: LabPoint[], t: string) => [...pts].reverse().map((x) => ({ ...x, t }));
+  const all = [...newest(labs.egfr, "eGFR"), ...newest(labs.creatinine, "Creatinine")].sort((a, b) => b.date.localeCompare(a.date));
   return (
     <div className="grid gap-4 @4xl:grid-cols-2">
       <Panel title="eGFR, mL/min/1.73 m²">
@@ -239,7 +246,7 @@ function Results({ labs }: { labs: { egfr: LabPoint[]; creatinine: LabPoint[] } 
                 {all.map((r, i) => (
                   <tr key={i} className="border-t border-rule">
                     <td className="py-1.5 text-ink-2">{r.date}</td><td className="py-1.5">{r.t}</td>
-                    <td className="py-1.5 text-right font-semibold">{r.t === "eGFR" && r.value < 30 && <Flag tone="risk" className="mr-2 align-[1px]">Below 30</Flag>}{r.value}</td>
+                    <td className="py-1.5 text-right font-semibold">{r.conflict && <Flag tone="warn" className="mr-2 align-[1px]" title="Another result of this test was recorded for the same time with a different value">Same-time conflict</Flag>}{r.t === "eGFR" && r.value < 30 && <Flag tone="risk" className="mr-2 align-[1px]">Below 30</Flag>}{r.value}</td>
                   </tr>
                 ))}
               </tbody>

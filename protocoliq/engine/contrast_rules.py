@@ -39,6 +39,8 @@ def is_ct(exam: str | None) -> bool:
 def normalize_exam(exam: str | None) -> str:
     """Order-entry shorthand -> words: 'W/ O' -> without, 'W &' -> with and, 'CT ANGIO' -> CTA."""
     t = (exam or "").lower()
+    t = re.sub(r"\bc\s*/\s*a\s*/\s*p\b", "chest abdomen pelvis", t)  # "CT C/A/P", "CT A/P"
+    t = re.sub(r"\ba\s*/\s*p\b", "abdomen pelvis", t)
     t = re.sub(r"\bw\s*/\s*o\b|\bwo\b", "without", t)
     t = re.sub(r"\bw\s*/\s*(?=iv\b|contrast\b)|\bw\b(?=\s*(&|and|iv\b|contrast\b|perfusion\b|quantitative\b))", "with ", t)
     t = t.replace("&", " and ")
@@ -150,6 +152,11 @@ def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", tod
                 f"{a.substance} allergy is not a significant risk factor for iodinated contrast; no premedication.",
                 "shellfish", "info")
 
+    if "AllergyIntolerance" in p.unreadable:  # an allergy entry that could not be read is not "no allergies"
+        hit("precautions", "ALLERGY_UNREADABLE",
+            "An allergy record could not be read: confirm the contrast allergy history before giving contrast.",
+            "policy:allergy_unreadable", "caution")
+
     # ---- iodinated: kidney function ---------------------------------------------------------
     if p.on_dialysis:
         hit("precautions", "DIALYSIS",
@@ -197,6 +204,10 @@ def evaluate_contrast(p: PatientSummary, agent: ContrastAgent = "iodinated", tod
             hit("precautions", "METFORMIN_HOLD",
                 "On metformin with AKI or eGFR <30: stop metformin at the time of contrast, withhold 48 h, "
                 "restart once renal function is normal.", "metformin_hold", "caution")
+        elif egfr is None and not p.on_dialysis:  # unknown kidney function is not "no added risk"
+            hit("precautions" if emergent else "needs_data", "METFORMIN_UNKNOWN",
+                "On metformin with no eGFR on record: whether to hold it depends on kidney function (hold if eGFR <30 or AKI).",
+                "metformin_hold", "caution")
         else:
             hit("ok", "METFORMIN_CONTINUE", "On metformin: no added risk; no need to stop it.", "metformin_continue", "info")
 

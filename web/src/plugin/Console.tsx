@@ -64,7 +64,7 @@ function Collection({ title, map, fields, onShow, note }: { title: string; map: 
       {note && <p className="pt-1.5 text-meta text-ink-2">{note}</p>}
       {missing.length > 0 && (
         <p className="pt-1.5 text-meta text-mute">
-          {stated.length ? "Not stated on these pages: " : "The manual leaves this to the site default: "}{missing.join(", ").toLowerCase()}.
+          {stated.length ? "Not stated on these pages: " : "Not stated on these pages; confirm local policy: "}{missing.join(", ").toLowerCase()}.
         </p>
       )}
     </div>
