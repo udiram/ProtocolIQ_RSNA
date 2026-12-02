@@ -15,9 +15,11 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 ![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
 ![Development answer key 20/20](https://img.shields.io/badge/dev%20answer%20key-20%2F20-136c3c)
 
-**[Try the live demo](https://protocoliq.up.railway.app/#/about)** (no sign-in) · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
+**[▶ Watch the demo (2:46)](https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4)** · **[Full walkthrough (5:41)](demo/ProtocolIQ_demo.mp4)** · **[Try it live](https://protocoliq.up.railway.app/#/about)** (no sign-in)
 
-![ProtocolIQ proposing a protocol for a high-risk contrast order, with the cited ACR Contrast Manual page beside the rule that fired](docs/screenshots/high-risk.png)
+[How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol) · [Release](https://github.com/udiram/ProtocolIQ_RSNA/releases/tag/v0.1.0-rsna-2026)
+
+[![ProtocolIQ: a high-risk contrast order with the rules that fired, each linked to its ACR Contrast Manual page. Click to watch the demo.](docs/screenshots/hero.png)](https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4)
 
 </div>
 
@@ -65,12 +67,12 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/worklist.png" alt="Protocoling worklist sorted by urgency, with contrast flags on every order"></td>
-<td width="50%"><img src="docs/screenshots/scanner.png" alt="Scanner setup: the UW protocol laid out step by step like a CT console, each value linked to its manual page"></td>
+<td width="50%"><img src="docs/screenshots/worklist.png" alt="Protocoling worklist sorted by urgency, with the IV contrast check shown on each order"></td>
+<td width="50%"><img src="docs/screenshots/scanner.png" alt="Scanner setup: recon settings for a CTA, each value linked to its UW manual page, with the cited page open beside it"></td>
 </tr>
 <tr>
-<td><b>Protocoling worklist.</b> Every CT order awaiting a protocol, most urgent first, with the contrast check already run on each record. Filter to STAT, high risk, or needs attention.</td>
-<td><b>Scanner setup.</b> The chosen protocol as a guided console walkthrough: scout, series, timing, kV/mA, recons and reformats, each value linked to the page it was read from.</td>
+<td><b>Protocoling worklist.</b> Every CT order awaiting a protocol, most urgent first, with the contrast check already run on each record. Filter to STAT, contrast high risk, or precautions and labs needed.</td>
+<td><b>Scanner setup.</b> The chosen protocol as a guided console walkthrough: scout, series, timing, contrast, recons and reformats, each value linked to the page it was read from. It stays marked as a draft until a radiologist approves.</td>
 </tr>
 </table>
 
@@ -254,7 +256,9 @@ only when a live source fails.
 (code, built frontend, source PDFs, FHIR and image snapshot, scanner programs). It never ships `.env` and refuses to
 deploy if a key is found in the staged files; secrets live in Railway variables.
 
-**Demo video.** [`demo/`](demo/README.md) holds the Playwright recorder that produced `ProtocolIQ_demo.mp4`.
+**Demo video.** [`demo/`](demo/README.md) holds the narration script, the Playwright recorder and the build that produced
+`ProtocolIQ_demo.mp4` and its captions (`ProtocolIQ_demo.srt`). The short submission cut, both caption files and the
+thumbnail are attached to the [v0.1.0-rsna-2026 release](https://github.com/udiram/ProtocolIQ_RSNA/releases/tag/v0.1.0-rsna-2026).
 
 ## Project structure
 
