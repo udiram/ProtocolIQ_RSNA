@@ -176,7 +176,8 @@ function evidenceGaps(rec: RecResult["recommendation"]): string[] {
 
 /** The only things that stop an approval: high-risk contrast, and evidence the proposal could not ground. */
 function ReviewAck({ risks, gaps, checked, onChange }: { risks: ContrastDecision["hits"]; gaps: string[]; checked: boolean; onChange: (v: boolean) => void }) {
-  const items = [...risks.map((h) => h.message.split(/[:;]/)[0]), ...gaps];
+  // the findings to review; "do not withhold for a life-threatening diagnosis" is guidance, not a finding
+  const items = [...risks.filter((h) => h.rule_id !== "LIFE_THREATENING").map((h) => h.message.split(/[:;]/)[0]), ...gaps];
   return (
     <label className="flex cursor-pointer items-start gap-2.5">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-[3px] size-4 shrink-0 cursor-pointer accent-ink" />

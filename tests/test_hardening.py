@@ -412,3 +412,12 @@ def test_cds_card_offers_but_does_not_recommend_a_change_to_a_high_risk_contrast
     (card,) = cds._cards(body, "https://piq.example")
     assert card["suggestions"][0]["isRecommended"] is False
     assert "Consider" not in card["extension"]["protocoliq"]["summary"]
+
+
+def test_a_change_is_only_proposed_to_an_exam_acr_calls_usually_appropriate():
+    """Major trauma: "CT whole body" is rated 6 (may be appropriate). The order is kept, as the order-entry card does."""
+    from protocoliq.engine.recommend import suggests_change
+
+    assert not suggests_change("CT chest abdomen and pelvis with IV contrast", None, False, "CT whole body with IV contrast", 6)
+    assert suggests_change("CT chest with IV contrast", 1, True, "CT chest without IV contrast screening", 9)
+    assert suggests_change("CT abdomen with IV contrast", None, False, "CT abdomen and pelvis with IV contrast", 7)

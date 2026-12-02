@@ -59,6 +59,8 @@ EFFORT = "low"
 CACHE_DIR = DATA_DIR / "rec_cache"
 FALLBACK_DIR = DATA_DIR / "rec_fallback"  # one saved proposal per demo order, used only when the model cannot be reached
 
+USUALLY_APPROPRIATE = 7  # ACR: 7-9 usually appropriate, 4-6 may be appropriate, 1-3 usually not appropriate
+
 Emit = Callable[[str, dict], None]
 
 SYSTEM = """You are a CT protocoling assistant. ProtocolIQ covers CT only: every exam you recommend must be a CT exam. A radiologist reviews and approves everything you propose.
@@ -337,6 +339,8 @@ def suggests_change(order_text: str, ordered_rating: int | None, has_ordered: bo
     for the scenario) and the order does not already include it. A combined order is never narrowed to one row."""
     if not best_procedure or best_procedure.lower() == order_text.lower() or order_covers(order_text, best_procedure):
         return False
+    if (best_rating or 0) < USUALLY_APPROPRIATE:  # the same bar as the order-entry card (cds.py): never push a change
+        return False                              # to an exam ACR only calls "may be appropriate"
     return not has_ordered or (best_rating or 0) > (ordered_rating or 0)
 
 

@@ -46,14 +46,15 @@ source, in its own way:
 | **Contrast safe?** | ACR Manual on Contrast Media (2026) | **Fixed rules, no model**: eGFR bands, AKI, dialysis, metformin, prior reactions, and the order's priority. Each rule quotes its manual page |
 | **Which protocol?** | UW/GE CT Protocols, Revolution Apex Elite v11 | The model picks the UW protocol (including the size variant); a second pass turns its pages into a **scanner-console program** with every value tied to its page |
 
-Every quote and value is checked against the page it cites. Anything that cannot be found there is flagged in the UI.
-The radiologist approves or edits, and the approval is written back to the order in FHIR.
+Every quote and value is checked against the page it cites (the check proves the citation, not the clinical choice).
+Anything that cannot be found there is flagged in the UI. The radiologist approves or edits, and the approval is
+written back to the order in FHIR.
 
 ### Who gets what
 
 | Who | Where | What they get |
 |---|---|---|
-| **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, a better-rated CT if there is one (one-click change), and any contrast risk on the record |
+| **Ordering clinician** | A CDS Hooks card in their own EHR, while the order is still a draft | How ACR rates this exam for this indication, a better CT if ACR calls one usually appropriate (rated 7–9, one-click change), and any contrast risk on the record |
 | **Radiologist** | The protocoling worklist, with ProtocolIQ docked beside it | Exam, contrast decision and protocol in about ten seconds, each with its evidence; approve or edit, then `J` / `K` to the next order |
 | **CT technologist** | The *Scanner setup* tab and the protocol library | The approved protocol in the order the console asks for it, every value linked to its manual page |
 
@@ -82,7 +83,8 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
   (including PDF reports stored inside DICOM objects).
 - **Ask ProtocolIQ** per patient, and a **protocol library** chat across all UW protocols. Answers cite the FHIR record
   and the three sources sentence by sentence; every number opens the exact passage.
-- **Overview page** (`#/about`) with live corpus counts and the latest eval result.
+- **Overview page** (`#/about`) with live corpus counts and the latest eval result. It opens without signing in;
+  everything else sits behind the team password when `APP_PASSWORD` is set.
 
 The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering every
 contrast pathway: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale
@@ -113,9 +115,12 @@ Design choices that make the output checkable:
   answers came from rules and which from the model. The rules follow the manual's emergency guidance too: a STAT order
   is not held for a missing or old eGFR, and poor kidney function alone does not withhold contrast for a life-threatening
   diagnosis (ACR Contrast Manual pp. 46 and 48).
-- **High risk needs an explicit sign-off.** Approving a protocol with high-risk contrast requires the radiologist to
-  acknowledge the risk. The acknowledgment is written to the FHIR `ServiceRequest` note, with a `Provenance` naming the
-  radiologist as verifier and ProtocolIQ as assembler.
+- **Risk and gaps need an explicit sign-off.** Approving a protocol with high-risk contrast, or with evidence gaps (no
+  ACR scenario matched, no protocol, a quote not found on its page), requires the radiologist to acknowledge them, and
+  the server enforces it. The contrast agent is read from the exam itself, never from the request.
+- **One atomic write-back.** The approved `ServiceRequest` (acknowledgment in its note) and a `Provenance` naming the
+  radiologist as verifier and ProtocolIQ as assembler go to FHIR in one transaction. Ids are fixed so a retry is safe,
+  and a partial write is reported as one.
 - **Quotes are verified.** [`engine/validate.py`](protocoliq/engine/validate.py) checks each cited passage against the
   source page text; unsupported fields are flagged rather than hidden.
 - **Small, inspectable retrieval.** BM25 over the ACR scenarios and UW protocols, no vector database.
