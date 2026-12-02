@@ -15,7 +15,7 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 ![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
 ![Development answer key 20/20](https://img.shields.io/badge/dev%20answer%20key-20%2F20-136c3c)
 
-**[Open the live Overview](https://protocoliq-production-fc66474e.up.railway.app/#/about)** · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
+**[Open the live Overview](https://protocoliq.up.railway.app/#/about)** · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
 
 ![ProtocolIQ proposing a protocol for a high-risk contrast order, with the cited ACR Contrast Manual page beside the rule that fired](docs/screenshots/high-risk.png)
 
