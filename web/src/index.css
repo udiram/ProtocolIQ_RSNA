@@ -91,6 +91,10 @@ body {
 :root {
   --focus: var(--color-ink);
 }
+.walkthrough-dialog::backdrop {
+  background: rgb(11 20 27 / 0.65);
+}
+
 .guest {
   --focus: var(--color-guest);
   accent-color: var(--focus);

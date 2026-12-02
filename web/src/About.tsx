@@ -3,11 +3,12 @@
 // what it was tested on, how it keeps the radiologist in charge, and its limits.
 // Counts are read from the running app. Motion is described in index.css and stops under reduced motion.
 import { BorderBeam } from "border-beam";
-import { ArrowRight, Check, Copy } from "lucide-react";
+import { ArrowRight, Check, Copy, Play } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type AboutInfo } from "./api";
 import { PIQLogo } from "./plugin/Plugin";
 import { cx } from "./ui";
+import { WalkthroughPreview } from "./Walkthrough";
 
 type Mode = "fits" | "today";
 
@@ -595,7 +596,7 @@ function Fact({ value, suffix, label, i }: { value: number | undefined; suffix?:
   );
 }
 
-export function About() {
+export function About({ onWatch }: { onWatch: () => void }) {
   const [info, setInfo] = useState<AboutInfo | null>(KNOWN);
   useEffect(() => { api.about().then(setInfo).catch(() => {}); }, []);
   const ev = info?.eval;
@@ -623,6 +624,7 @@ export function About() {
               </a>
             </BorderBeam>
             <Go href="#/queue/wl-e10">See a high-risk order protocoled</Go>
+            <button onClick={onWatch} className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-ui font-semibold text-guest underline underline-offset-4"><Play className="size-4" aria-hidden />Watch the demo · 2:46</button>
           </div>
           <dl className="mt-10 grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
             <Fact i={0} value={info?.acr_scenarios} label="ACR clinical scenarios searched for the right exam" />
@@ -632,6 +634,9 @@ export function About() {
           </dl>
           <Tour />
         </header>
+
+        <div className="mt-10"><WalkthroughPreview onWatch={onWatch} /></div>
+        <a href="#/team" className="mt-4 inline-flex min-h-9 items-center gap-1 text-ui font-semibold text-guest underline underline-offset-4">Meet the team behind ProtocolIQ <ArrowRight className="size-4" aria-hidden /></a>
 
         <Section id="problem" title="Protocoling a CT order means checking three sources by hand"
           lead={<>One generic order can map to several scanner protocols. Choosing the right one means checking the indication against ACR guidance, the chart for kidney function, allergies and medications, and a protocol manual of {pages ? pages.toLocaleString() : "over a thousand"} pages, usually in the middle of a reading list.</>}>

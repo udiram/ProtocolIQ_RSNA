@@ -1,0 +1,193 @@
+WEBVTT
+
+1
+00:00:01.070 --> 00:00:03.870
+This is ProtocolIQ:
+
+2
+00:00:03.870 --> 00:00:08.930
+CT protocoling that runs inside the EHR, from the order to the scanner.
+
+3
+00:00:08.930 --> 00:00:13.310
+Before any CT is scanned, someone has to settle three things.
+
+4
+00:00:13.310 --> 00:00:14.930
+Is this the right exam?
+
+5
+00:00:14.930 --> 00:00:17.690
+Is IV contrast safe for this patient?
+
+6
+00:00:17.690 --> 00:00:20.250
+And which scanner protocol should run?
+
+7
+00:00:20.250 --> 00:00:22.210
+Let's open one.
+
+8
+00:00:22.210 --> 00:00:26.710
+Evander Lindqvist is eighty-two, admitted with a lower GI bleed.
+
+9
+00:00:26.710 --> 00:00:30.050
+His eGFR is twenty-eight, and he takes metformin.
+
+10
+00:00:30.050 --> 00:00:32.070
+I'll run the proposal live.
+
+11
+00:00:32.070 --> 00:00:35.230
+The panel works through the exam, contrast safety,
+
+12
+00:00:35.230 --> 00:00:39.070
+and the scanner protocol, showing progress as the answer is prepared.
+
+13
+00:00:39.070 --> 00:00:42.810
+Seconds later, the panel leads with the decision that needs attention:
+
+14
+00:00:43.530 --> 00:00:44.630
+contrast is high risk.
+
+15
+00:00:45.630 --> 00:00:49.730
+The quote check tells us which passages were found on their cited pages.
+
+16
+00:00:49.730 --> 00:00:53.490
+That verifies the citation, not the clinical choice.
+
+17
+00:00:53.490 --> 00:00:53.970
+Contrast safe?
+
+18
+00:00:53.970 --> 00:00:57.570
+This answer doesn't come from a language model at all.
+
+19
+00:00:57.570 --> 00:01:02.430
+It comes from fixed rules taken from the ACR Manual on Contrast Media.
+
+20
+00:01:02.430 --> 00:01:07.090
+For the technologist, the same protocol becomes a guided setup:
+
+21
+00:01:07.090 --> 00:01:10.650
+patient prep, scout, each series, then contrast,
+
+22
+00:01:10.650 --> 00:01:13.190
+injector settings and reconstructions.
+
+23
+00:01:13.190 --> 00:01:18.090
+It is clearly marked as a draft until a radiologist approves it.
+
+24
+00:01:18.090 --> 00:01:21.890
+Sourced values keep their page links, and missing details are left for local
+
+25
+00:01:21.890 --> 00:01:23.310
+confirmation.
+
+26
+00:01:23.310 --> 00:01:25.690
+The radiologist makes the call.
+
+27
+00:01:25.690 --> 00:01:30.810
+Because contrast is high risk here, they first confirm they have reviewed that risk.
+
+28
+00:01:30.810 --> 00:01:36.070
+Approval writes the protocol to FHIR as a ServiceRequest with a Provenance record,
+
+29
+00:01:36.070 --> 00:01:38.770
+and creates a printable protocol label.
+
+30
+00:01:38.770 --> 00:01:42.490
+The next action opens the approved scanner setup.
+
+31
+00:01:42.490 --> 00:01:45.690
+ProtocolIQ also reaches the ordering clinician earlier,
+
+32
+00:01:45.690 --> 00:01:48.170
+at order entry, through the CDS Hooks standard.
+
+33
+00:01:48.170 --> 00:01:52.450
+Zackary Schultz has acute kidney injury.
+
+34
+00:01:52.450 --> 00:01:57.390
+Here the clinician requests a non-contrast CT for right lower quadrant pain,
+
+35
+00:01:57.390 --> 00:02:01.850
+fever and leukocytosis, with suspected appendicitis.
+
+36
+00:02:01.850 --> 00:02:05.530
+Before signing, the card rates that exam six out of nine.
+
+37
+00:02:06.230 --> 00:02:10.930
+The better-rated option uses IV contrast, which is high risk for this patient.
+
+38
+00:02:10.930 --> 00:02:14.890
+The card shows both and leaves the choice to the clinician.
+
+39
+00:02:14.890 --> 00:02:17.810
+This preview uses guideline tables and fixed rules,
+
+40
+00:02:17.810 --> 00:02:19.950
+with no model call.
+
+41
+00:02:19.950 --> 00:02:24.050
+On the twenty synthetic development cases used while building the prototype,
+
+42
+00:02:24.050 --> 00:02:28.970
+it selected the expected UW protocol and size version twenty out of twenty times.
+
+43
+00:02:28.970 --> 00:02:32.830
+That is a development check, not held-out clinical validation.
+
+44
+00:02:33.590 --> 00:02:37.470
+The next step is independent clinical evaluation and measurement of the workflow
+
+45
+00:02:37.470 --> 00:02:38.770
+benefit.
+
+46
+00:02:38.770 --> 00:02:39.070
+ProtocolIQ.
+
+47
+00:02:39.070 --> 00:02:41.750
+From the clinical question to the scanner setup,
+
+48
+00:02:41.750 --> 00:02:43.830
+with the radiologist in control.

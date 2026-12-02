@@ -91,6 +91,8 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
   real cases. The live demo is open to everyone; a local install can require a password by setting `APP_PASSWORD`.
   Deep links such as `#/queue/<order>/setup` (scanner setup) and `#/p/<patient>/orders/new` (order form) work anywhere.
 - **Works on a phone.** The plugin scrolls as one panel with its tabs pinned.
+- **First-visit walkthrough.** The 2:46 narrated demo opens once per browser, with captions, a sound button and an immediate skip. Replay it from Overview. The video is served by the app itself.
+- **About Us.** The team page (`#/team`) introduces Udbhav Ram and Ran Zhang, with profiles and portraits from the [Zhang Lab](https://zhanglab.up.railway.app/people/).
 
 The demo set has 40 CT orders across head, neck, chest, chest/abdomen/pelvis, abdomen and urinary tract, covering the contrast
 pathways the rules handle: OK, precautions (contrast allergy, dialysis), high risk (eGFR 14; AKI on metformin), missing or stale

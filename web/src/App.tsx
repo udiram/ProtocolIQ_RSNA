@@ -9,6 +9,9 @@ import { Lock } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Brief, type CensusPatient, type Passage, type RecResult } from "./api";
 import { About } from "./About";
+import { Team } from "./Team";
+import { WalkthroughDialog } from "./Walkthrough";
+import { hasSeenWalkthrough, rememberWalkthrough } from "./walkthrough-state";
 import { Chart, usePatientContrast, type ChartTab } from "./ehr/Chart";
 import { Library } from "./ehr/Library";
 import { Patients } from "./ehr/Patients";
@@ -23,6 +26,7 @@ type Route =
   | { view: "patients" }
   | { view: "library" }
   | { view: "about" }
+  | { view: "team" }
   | { view: "chart"; pid: string; tab: ChartTab; oid?: string; compose?: boolean };
 
 function parse(): Route {
@@ -34,6 +38,7 @@ function parse(): Route {
   if (m) return { view: "chart", pid: m[1], tab: "orders", oid: m[2] };
   if (h === "/library") return { view: "library" };
   if (h === "/about") return { view: "about" };
+  if (h === "/team" || h === "/about-us") return { view: "team" };
   if (h === "/patients") return { view: "patients" };
   m = h.match(/^\/p\/([^/]+)(?:\/(summary|results|imaging|orders|ask))?$/);
   if (m) return { view: "chart", pid: m[1], tab: (m[2] as ChartTab) ?? "summary" };
@@ -147,6 +152,13 @@ function PatientSearch({ patients, onPick }: { patients: CensusPatient[] | null;
 }
 
 export default function App() {
+  const [walkthrough, setWalkthrough] = useState<"welcome" | "replay" | null>(() => hasSeenWalkthrough() ? null : "welcome");
+  const watch = useCallback(() => setWalkthrough("replay"), []);
+  const close = useCallback(() => { rememberWalkthrough(); setWalkthrough(null); }, []);
+  return <><AppShell onWatch={watch} />{walkthrough && <WalkthroughDialog welcome={walkthrough === "welcome"} onClose={close} />}</>;
+}
+
+function AppShell({ onWatch }: { onWatch: () => void }) {
   const [auth, setAuth] = useState<"checking" | "in" | "out">("checking");
   const route = useRoute();
   const [census, setCensus] = useState<CensusPatient[] | null>(null);
@@ -208,25 +220,26 @@ export default function App() {
   const pending = briefs.filter((b) => b.status === "pending").length;
 
   if (auth === "checking") return <div className="grid h-full place-items-center"><PIQLogo size={32} /></div>;
-  // signed out: the Overview is public (no patient data on it); every other page asks for the team password
-  if (auth === "out" && route.view === "about") {
+  // Public information pages remain available on installations that enable the optional password.
+  if (auth === "out" && (route.view === "about" || route.view === "team")) {
     return (
       <div className="flex h-full flex-col">
         <div className="flex h-12 shrink-0 items-center gap-2 bg-shell px-5 text-shell-ink">
           <CedarMark /><span className="text-ui font-extrabold">Cedar EHR</span><span className="hidden text-meta text-shell-mute sm:inline">Demo hospital · synthetic patients</span>
           <a href="#/queue" className="ml-auto rounded-ctl border border-shell-mute px-3 py-1 text-meta font-semibold text-shell-ink hover:bg-white/10">Sign in to the demo</a>
         </div>
-        <main className="scroll-thin min-h-0 flex-1 overflow-y-auto"><About /></main>
+        <main className="scroll-thin min-h-0 flex-1 overflow-y-auto">{route.view === "team" ? <Team /> : <About onWatch={onWatch} />}</main>
       </div>
     );
   }
   if (auth === "out") return <Login onDone={() => { setLoading(true); load(); }} />;
 
-  const nav: { view: "queue" | "patients" | "library" | "about"; label: string; short: string; count?: number }[] = [
+  const nav: { view: "queue" | "patients" | "library" | "about" | "team"; label: string; short: string; count?: number }[] = [
     { view: "queue", label: "Worklist", short: "Worklist", count: pending },
     { view: "patients", label: "Patients", short: "Patients" },
     { view: "library", label: "Protocol library", short: "Library" },
     { view: "about", label: "Overview", short: "Overview" },
+    { view: "team", label: "About Us", short: "About Us" },
   ];
   const openChart = (p: string) => go({ view: "chart", pid: p, tab: "summary" });
 
@@ -234,12 +247,12 @@ export default function App() {
     <SourceContext.Provider value={setSource}>
       <PassagesContext.Provider value={passages}>
         <div className="flex h-full flex-col">
-          <header className="z-30 flex h-12 shrink-0 items-stretch gap-4 bg-shell pl-4 pr-3 text-shell-ink sm:gap-6">
+          <header className="z-30 flex h-12 shrink-0 items-stretch gap-3 bg-shell pl-4 pr-3 text-shell-ink sm:gap-6">
             <a href="#/queue" className="flex items-center gap-2" aria-label="Cedar EHR, worklist">
               <CedarMark />
               <span className="hidden whitespace-nowrap text-ui font-extrabold tracking-[-0.01em] sm:inline">Cedar EHR</span>
             </a>
-            <nav className="scroll-thin flex min-w-0 items-stretch gap-4 overflow-x-auto sm:gap-5" aria-label="Main">
+            <nav className="scroll-thin flex min-w-0 items-stretch gap-3 overflow-x-auto sm:gap-5" aria-label="Main">
               {nav.map((n) => {
                 const on = route.view === n.view || (n.view === "patients" && route.view === "chart");
                 return (
@@ -247,12 +260,12 @@ export default function App() {
                     className={cx("flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pt-[3px] text-ui transition-colors",
                       on ? "border-shell-ink font-bold text-shell-ink" : "border-transparent font-medium text-shell-mute hover:text-shell-ink")}>
                     <span className="hidden lg:inline">{n.label}</span><span className="lg:hidden">{n.short}</span>
-                    {n.count ? <span className={cx("font-medium", on ? "text-shell-mute" : "")}>{n.count}</span> : null}
+                    {n.count ? <span className={cx("hidden font-medium sm:inline", on ? "text-shell-mute" : "")}>{n.count}</span> : null}
                   </a>
                 );
               })}
             </nav>
-            <div className="ml-auto flex items-center gap-4">
+            <div className="ml-auto hidden items-center gap-4 md:flex">
               <PatientSearch patients={census} onPick={openChart} />
               <span className="hidden items-center gap-2 whitespace-nowrap text-meta text-shell-mute xl:flex"
                 title={fhir === "snapshot" ? "The SIIM server is not answering: patient data comes from the saved snapshot" : "Patient data is read live from the SIIM FHIR R5 server"}>
@@ -267,7 +280,8 @@ export default function App() {
             <main className={cx("scroll-thin min-w-0 flex-1", route.view === "library" || route.view === "queue" ? "overflow-hidden" : "overflow-y-auto")}>
               <div key={route.view} className={cx("page-in", route.view === "library" || route.view === "queue" ? "h-full" : "min-h-full")}>
               {route.view === "library" && <Library onPassages={addPassages} />}
-              {route.view === "about" && <About />}
+              {route.view === "about" && <About onWatch={onWatch} />}
+              {route.view === "team" && <Team />}
               {route.view === "patients" && <Patients patients={census} onPick={openChart} />}
               {route.view === "queue" && (
                 <Worklist briefs={briefs} loading={loading} oid={route.oid} setup={route.setup} opened={opened}
