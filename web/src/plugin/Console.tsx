@@ -2,10 +2,11 @@
 // settings collections), with a guided checklist. Every value links to its manual page.
 import { BookOpen, Check, ChevronDown, Loader2, MonitorCog } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import type { ProposalStatus } from "./Recommendation";
 import { api, type ApprovalRecord, type ContrastDecision, type Leaf, type LeafMap, type Passage, type ProtocolRef, type ScanProgram } from "../api";
 import { fmtDate } from "../format";
 import { ExamName } from "../exam";
-import { Button, Empty, Flag, Sheet, Skeleton, cx, useOpenSource } from "../ui";
+import { Button, Flag, Sheet, Skeleton, cx, useOpenSource } from "../ui";
 
 /** "None", "N/A" and the like are real answers on the console but noise in a sentence. */
 const said = (v: string | undefined) => (v && !/^(none|no|n\/?a|not applicable|-+)\.?$/i.test(v.trim()) ? v : undefined);
@@ -154,9 +155,11 @@ function SetupStatus({ approval, contrast, onProposal }: { approval: ApprovalRec
   );
 }
 
-export function ScannerConsole({ protocol, noContrast = false, register, contrast = null, approval = null, onProposal }: {
+export function ScannerConsole({ protocol, noContrast = false, register, contrast = null, approval = null, onProposal, proposal = "idle" }: {
   protocol: ProtocolRef | null; noContrast?: boolean; register: (p: Passage) => void; contrast?: ContrastDecision | null; approval?: ApprovalRecord | null;
   onProposal?: () => void;
+  /** Where the proposal stands: with no protocol yet, "still being made" and "none was chosen" are different things. */
+  proposal?: ProposalStatus;
 }) {
   const [prog, setProg] = useState<ScanProgram | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -218,7 +221,24 @@ export function ScannerConsole({ protocol, noContrast = false, register, contras
   }, [prog, protocol, groups]);
 
   if (!protocol) {
-    return <Empty title="No protocol chosen yet" icon={<MonitorCog className="size-6" />}>The scanner setup appears here once ProtocolIQ has picked a UW protocol for this order.</Empty>;
+    // no setup to show: say whether the proposal is still being made, chose nothing, or failed, and offer the way back
+    const open = onProposal && <button type="button" onClick={onProposal} className="mt-3 inline-flex cursor-pointer items-center font-semibold text-guest underline decoration-guest/30 underline-offset-[3px] hover:decoration-guest">Open the proposal</button>;
+    const state = {
+      running: { title: "Preparing: the proposal is still being made", body: "The exam and protocol are being chosen now, usually within about ten seconds. The scanner setup appears here as soon as a protocol is picked." },
+      idle: { title: "Preparing: the proposal is still being made", body: "The scanner setup appears here as soon as a protocol is picked." },
+      unclear: { title: "No protocol: the order needs clarifying first", body: "The order names no body region or protocol, so nothing was proposed and there is no setup to show." },
+      failed: { title: "No setup: the proposal could not be made", body: "The proposal did not finish, so no protocol was chosen. Open it to see the error and try again." },
+      ready: { title: "No protocol was chosen for this order", body: "The proposal finished without matching a UW protocol, so there is no setup to show." },
+    }[proposal];
+    const busy = proposal === "running" || proposal === "idle";
+    return (
+      <div className="mx-auto max-w-[46ch] px-6 py-12 text-center" role="status">
+        <div className="mb-3 flex justify-center text-mute">{busy ? <Loader2 className="size-6 animate-spin text-guest" aria-hidden /> : <MonitorCog className="size-6" aria-hidden />}</div>
+        <div className="text-ui font-bold">{state.title}</div>
+        <p className="mt-1 text-ui text-mute">{state.body}</p>
+        {open}
+      </div>
+    );
   }
   if (err) return <div className="p-5 font-medium text-ink" role="alert"><Flag tone="risk" className="mr-2 align-[1px]">Error</Flag>{err}</div>;
   if (!prog) {

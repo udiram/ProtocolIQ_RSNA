@@ -50,6 +50,9 @@ export function ImagingBrowser({ pid, patientName, compact = false }: { pid: str
 
   if (compact) {
     const tiles = withImages.flatMap((st) => st.series.filter((s) => s.image && !dead.has(s.uid)).slice(0, 2).map((s) => ({ st, s }))).slice(0, 8);
+    if (!tiles.length) {  // every thumbnail failed: say so, and say where the reports are
+      return <p className="flex items-center gap-2 text-mute" role="status"><ImageOff className="size-4 shrink-0" aria-hidden /> The images on file could not be displayed here. Reports, where there are any, are on the Imaging tab.</p>;
+    }
     return (
       <>
         <div className="scroll-thin flex gap-3 overflow-x-auto pb-1">
@@ -72,19 +75,27 @@ export function ImagingBrowser({ pid, patientName, compact = false }: { pid: str
     <div className="space-y-4">
       {withImages.map((st) => {
         const imgs = st.series.filter((s) => s.image && !dead.has(s.uid));
-        const other = st.series.length - imgs.length;
-        if (!imgs.length) return null;
+        // two different things, counted apart: objects that are not images at all, and image series the server
+        // could not render or return just now (a document filed as an image, or a failed request: we cannot tell which)
+        const nonImage = st.series.filter((s) => !s.image).length;
+        const failed = st.series.filter((s) => s.image && dead.has(s.uid)).length;
         const report = st.reports?.[0];
         return (
           <Card key={st.uid} className="overflow-hidden">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-rule px-4 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-bold">{st.description ?? `${st.modalities.join("/")} study`}</div>
-                <div className="text-meta text-mute">{st.date} · {imgs.length} image series{other ? ` · ${other} document${other > 1 ? "s" : ""} or other object${other > 1 ? "s" : ""} not shown` : ""}{report ? " · report on file" : ""}</div>
+                <div className="text-meta text-mute">{st.date} · {imgs.length} image series{failed ? ` · ${failed} series could not be displayed` : ""}{nonImage ? ` · ${nonImage} non-image object${nonImage > 1 ? "s" : ""}` : ""}{report ? " · report on file" : ""}</div>
               </div>
               <div className="flex flex-wrap gap-1.5">{st.modalities.map((m) => <Tag key={m}>{m}</Tag>)}</div>
             </div>
-            <div className="grid grid-cols-3 gap-3 p-4 sm:grid-cols-4 lg:grid-cols-6">
+            {!imgs.length && (
+              <p className="flex items-start gap-2 px-4 py-3 text-ink-2" role="status">
+                <ImageOff className="mt-0.5 size-4 shrink-0 text-mute" aria-hidden />
+                <span>No image from this study could be displayed here. The series may not be an image, or the image server did not return it.{report ? " The report is below." : ""}</span>
+              </p>
+            )}
+            <div className={cx("grid grid-cols-3 gap-3 p-4 sm:grid-cols-4 lg:grid-cols-6", !imgs.length && "hidden")}>
               {imgs.map((s) => (
                 <button key={s.uid} onClick={() => setOpen({ study: st.uid, series: s.uid })} className="group cursor-pointer text-left" aria-label={`Open ${s.modality} ${s.description ?? "series"}`}>
                   <div className={cx("relative overflow-hidden rounded-[2px] ring-1 ring-rule-strong transition-shadow group-hover:ring-2 group-hover:ring-ink", ready.has(s.uid) ? "bg-black" : "skeleton")}>

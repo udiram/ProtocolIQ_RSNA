@@ -7,7 +7,7 @@ import { PriorityFlag } from "../ehr/Chart";
 import { ExamName } from "../exam";
 import { IconButton, Tabs, cx, useWide } from "../ui";
 import { ScannerConsole } from "./Console";
-import { Recommendation } from "./Recommendation";
+import { Recommendation, type ProposalStatus } from "./Recommendation";
 
 export function PIQLogo({ size = 22 }: { size?: number }) {
   return (
@@ -43,6 +43,7 @@ export function PluginPanel({
   const onContrast = useCallback((d: ContrastDecision | null) => setContrast(d), []);
   const noContrast = contrast?.agent === "none";
   const register = useCallback((p: Passage) => onPassages({ [p.id]: p }), [onPassages]);
+  const [proposal, setProposal] = useState<ProposalStatus>("idle");
   const meta = [brief.order.setting, brief.order.requester].filter(Boolean).join(" · ");
   const root = useRef<HTMLElement>(null);
   const wide = useWide(root, 860);
@@ -99,8 +100,8 @@ export function PluginPanel({
         <div key={k} role="tabpanel" aria-label={k === "rec" ? "Proposal" : "Scanner setup"}
           className={cx("scroll-thin min-h-0 overflow-y-auto border-t border-rule max-sm:flex-none max-sm:overflow-visible", docked ? "flex-1" : "flex-1 sm:flex-initial", tab !== k && "hidden")}>
           {k === "rec"
-            ? <Recommendation key={brief.order.order_id} brief={brief} preContrast={preContrast} cache={cache} setCache={setCache} onBriefChange={onBriefChange} onProtocol={onProtocol} onContrast={onContrast} onNext={onNext} onSetup={protocol ? () => setTab("console") : undefined} />
-            : <ScannerConsole protocol={protocol} noContrast={noContrast} register={register} contrast={contrast} approval={brief.status === "approved" ? brief.approval : null} onProposal={() => setTab("rec")} />}
+            ? <Recommendation key={brief.order.order_id} brief={brief} preContrast={preContrast} cache={cache} setCache={setCache} onBriefChange={onBriefChange} onProtocol={onProtocol} onContrast={onContrast} onNext={onNext} onSetup={protocol ? () => setTab("console") : undefined} onStatus={setProposal} />
+            : <ScannerConsole protocol={protocol} noContrast={noContrast} register={register} contrast={contrast} approval={brief.status === "approved" ? brief.approval : null} onProposal={() => setTab("rec")} proposal={proposal} />}
         </div>
       ))}
     </aside>

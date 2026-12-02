@@ -236,7 +236,8 @@ function Workspace({ brief, position, onPrev, onNext, onBack, onChart, plugin, s
         </div>
       </div>
       <div className="min-h-0 flex-1 sm:p-3">
-        <PluginPanel key={brief.order.order_id} brief={brief} preContrast={info?.contrast ?? null} onNext={onNext} initialTab={setup ? "console" : "rec"} {...plugin} />
+        {/* the key includes the view asked for, so "#/queue/<order>/setup" opens the setup even when the order is already open */}
+        <PluginPanel key={`${brief.order.order_id}${setup ? ":setup" : ""}`} brief={brief} preContrast={info?.contrast ?? null} onNext={onNext} initialTab={setup ? "console" : "rec"} {...plugin} />
       </div>
     </section>
   );

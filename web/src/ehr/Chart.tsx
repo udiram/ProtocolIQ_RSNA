@@ -378,7 +378,7 @@ function Composer({ pid, onClose, onSigned }: { pid: string; onClose: () => void
       <div className="grid gap-x-6 gap-y-5 p-4 @3xl:grid-cols-2">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <span className="text-meta font-semibold text-mute">Try an example</span>
+            <span className="text-meta font-semibold text-mute" title="An example only fills the two fields and previews the advice. Nothing is saved until you sign.">Try an example (preview only)</span>
             {EXAMPLES.map((x) => (
               <button key={x.label} type="button" onClick={() => { setExam(x.exam); setReason(x.reason); }}
                 className="cursor-pointer rounded-ctl border border-rule-strong bg-sheet px-2 py-1 text-meta font-semibold text-ink-2 transition-colors hover:border-ink hover:text-ink">{x.label}</button>

@@ -544,21 +544,22 @@ const NEW: [string, string][] = [
 // 2026-12-02 (which replaces them when it arrives), so the page never shows a placeholder or a number on its
 // way up to the true one.
 const KNOWN: AboutInfo = {
-  acr_topics: 210, acr_scenarios: 901, acr_ct_rows: 4703, uw_protocols: 167, uw_pages: 1290, contrast_rules: 11, orders: 40,
+  acr_topics: 210, acr_scenarios: 901, acr_ct_rows: 4703, uw_protocols: 167, uw_pages: 1290, contrast_rules: 11, orders: 0,
   eval: { correct: 20, total: 20, cited: 20, median_seconds: 11.1, ran: "2026-12-02" },
   cds_discovery: `${location.origin}/cds-services`, fhir_server: "https://hackathon.siim.org/fhir",
 };
 
-/** A short way through the product on cases that are already there: one per person, plus a wrong order caught. */
+/** A short way through the product on cases that are already there. They are separate examples, each on its own
+ *  patient (steps 2 and 3 share one order): no single order is carried from the first card to the last. */
 const TOUR: { who: string; title: string; href: string; body: string }[] = [
   { who: "Ordering clinician", title: "Place an order", href: "#/p/9545ef3d-5ccb-848d-b126-737ebf1f14c2/orders/new",
-    body: "A patient with acute kidney injury. Use the two example buttons: one order gets a contrast warning, the vague one is sent back for clarification." },
+    body: "Zackary Schultz has acute kidney injury. Use the two example buttons: one order gets a contrast warning, the vague one is asked for more. Nothing is saved unless you sign." },
   { who: "Radiologist", title: "Approve a high-risk order", href: "#/queue/wl-e10",
-    body: "A STAT bleed with eGFR 28. Read the three answers, open the cited page, tick the review box, then approve." },
+    body: "Evander Lindqvist: a STAT bleed with eGFR 28. Read the three answers, open the cited page, tick the review box, then approve." },
   { who: "Technologist", title: "Set up the scanner", href: "#/queue/wl-e10/setup",
-    body: "The same order as the console asks for it. It says Draft until a radiologist approves, and every value opens its manual page." },
+    body: "Evander Lindqvist's order again, as the console asks for it. It says Draft, do not scan, until a radiologist approves; every value opens its manual page." },
   { who: "Radiologist", title: "See a wrong order caught", href: "#/queue/demo-015",
-    body: "Lung screening ordered with contrast. ACR rates it 1 of 9, a different exam is proposed, and the button says it changes the order." },
+    body: "Jean SIIM: lung screening ordered with contrast. ACR rates it 1 of 9, a different exam is proposed, and the button says it changes the order." },
 ];
 
 function Tour() {
@@ -566,7 +567,7 @@ function Tour() {
     <section aria-label="Guided tour" className="mt-10 border-2 border-ink">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
         <h2 className="text-lead font-extrabold tracking-[-0.015em]">Try it in four steps</h2>
-        <span className="text-meta text-mute">About five minutes · synthetic patients · needs the team sign-in</span>
+        <span className="text-meta text-mute">Four separate examples on synthetic patients · about five minutes · needs the team sign-in</span>
       </div>
       <ol className="grid sm:grid-cols-2 lg:grid-cols-4">
         {TOUR.map((t, n) => (

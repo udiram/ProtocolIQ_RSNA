@@ -157,6 +157,8 @@ function ProtocolLabel({ brief, approval }: { brief: Brief; approval: ApprovalRe
   );
 }
 
+export type ProposalStatus = "idle" | "running" | "ready" | "unclear" | "failed";
+
 interface Approving { exam: string; protocolId: string | null; note: string; ack: boolean }
 
 /** High-risk contrast is the one hard stop: these are the findings the approver must say they have reviewed. */
@@ -252,10 +254,12 @@ function EditSheet({ open, onClose, brief, result, onApprove, busy, refused }: {
 /* ---------------------------------------------------------------- component */
 
 export function Recommendation({
-  brief, preContrast, cache, setCache, onBriefChange, onProtocol, onContrast, onNext, onSetup,
+  brief, preContrast, cache, setCache, onBriefChange, onProtocol, onContrast, onNext, onSetup, onStatus,
 }: {
   /** Opens the scanner setup for the chosen protocol: the next step once a protocol is approved. */
   onSetup?: () => void;
+  /** Where the proposal stands, for the scanner setup tab: it must not call a proposal that is still being made "none". */
+  onStatus?: (s: ProposalStatus) => void;
   brief: Brief;
   preContrast: ContrastDecision | null; // iodinated check from the chart, before any proposal
   cache: Map<string, RecResult>;
@@ -321,6 +325,9 @@ export function Recommendation({
     const t = setInterval(() => tick((x) => x + 1), 200);
     return () => clearInterval(t);
   }, [live]);
+
+  const proposal: ProposalStatus = live ? "running" : result ? (result.recommendation.needs_clarification ? "unclear" : "ready") : error ? "failed" : "idle";
+  useEffect(() => { onStatus?.(proposal); }, [proposal, onStatus]);
 
   const approve = async (v: Approving) => {
     if (!result) return;
