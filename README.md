@@ -92,7 +92,7 @@ patients on start, since the hackathon server wipes uploads nightly.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     order["CT order<br/>(FHIR ServiceRequest)"] --> summary["Patient summary<br/>labs · allergies · meds"]
     order --> retrieve["BM25 retrieval<br/>ACR scenarios + UW protocols"]
     summary --> rules["Contrast rules<br/>ACR Contrast Manual<br/><i>fixed rules, no model</i>"]
