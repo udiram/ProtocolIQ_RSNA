@@ -36,7 +36,7 @@ a separate application.
 - Demo host EHR is "Cedar EHR" with synthetic patients read from the SIIM hackathon FHIR R5 server.
 - Screens: protocoling queue, patient chart (summary, results, imaging, orders, ask), the ProtocolIQ panel
   (recommendation, scanner setup), source viewer, DICOM viewer, protocol library with chat, overview page.
-- Team "Slice, Slice Baby". Live deployment on Railway behind a team password.
+- Team "Slice, Slice Baby". Live public deployment on Railway (no sign-in).
 - Laptop-width windows (about 1024 to 1440 px) are the common case; the app must hold together there.
 
 ## Capabilities and Constraints

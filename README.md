@@ -15,7 +15,7 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 ![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
 ![Development answer key 20/20](https://img.shields.io/badge/dev%20answer%20key-20%2F20-136c3c)
 
-**[Open the live Overview](https://protocoliq.up.railway.app/#/about)** · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
+**[Try the live demo](https://protocoliq.up.railway.app/#/about)** (no sign-in) · [Demo video](demo/ProtocolIQ_demo.mp4) · [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol)
 
 ![ProtocolIQ proposing a protocol for a high-risk contrast order, with the cited ACR Contrast Manual page beside the rule that fired](docs/screenshots/high-risk.png)
 
@@ -86,7 +86,7 @@ SIIM hackathon FHIR R5 server; images come from its DICOMweb endpoint.
 - **Ask ProtocolIQ** per patient, and a **protocol library** chat across all UW protocols. Answers cite the FHIR record
   and the three sources sentence by sentence; each citation opens the passage it rests on.
 - **Overview page** (`#/about`) with live corpus counts, the latest eval result and a four-step guided tour that opens
-  real cases. It opens without signing in; everything else sits behind the team password when `APP_PASSWORD` is set.
+  real cases. The live demo is open to everyone; a local install can require a password by setting `APP_PASSWORD`.
   Deep links such as `#/queue/<order>/setup` (scanner setup) and `#/p/<patient>/orders/new` (order form) work anywhere.
 - **Works on a phone.** The plugin scrolls as one panel with its tabs pinned.
 
