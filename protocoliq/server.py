@@ -1118,6 +1118,10 @@ app.include_router(cds_router)
 
 if WEB_DIST.exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+    # Safari probes media with HEAD and byte ranges. Serve video through the
+    # static handler (GET + HEAD), rather than the GET-only SPA fallback.
+    if (WEB_DIST / "demo").is_dir():
+        app.mount("/demo", StaticFiles(directory=WEB_DIST / "demo"), name="demo")
 
     @app.get("/{path:path}")
     def spa(path: str):

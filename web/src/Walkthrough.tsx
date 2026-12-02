@@ -4,7 +4,7 @@ import { Button } from "./ui";
 import { rememberWalkthrough } from "./walkthrough-state";
 
 const POSTER = "/demo/protocoliq-poster-v1.png";
-const VIDEO = "/demo/protocoliq-demo-v1.mp4";
+const VIDEO = "/demo/protocoliq-demo-v2.mp4";
 const DOWNLOAD = "https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4";
 
 export function WalkthroughPreview({ onWatch }: { onWatch: () => void }) {
