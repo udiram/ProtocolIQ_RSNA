@@ -15,7 +15,7 @@ RSNA 2026 Vibe Coding Hackathon · team **Slice, Slice Baby**
 ![DICOMweb](https://img.shields.io/badge/DICOMweb-0f3d36)
 ![Development answer key 20/20](https://img.shields.io/badge/dev%20answer%20key-20%2F20-136c3c)
 
-**[▶ Watch the demo (2:46)](https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4)** · **[Full walkthrough (5:41)](demo/ProtocolIQ_demo.mp4)** · **[Try it live](https://protocoliq.up.railway.app/#/about)** (no sign-in)
+**[▶ Watch the demo (2:46)](https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Demo_Submission.mp4)** · **[Full walkthrough (5:41)](https://github.com/udiram/ProtocolIQ_RSNA/releases/download/v0.1.0-rsna-2026/ProtocolIQ_Walkthrough_Full.mp4)** · **[Try it live](https://protocoliq.up.railway.app/#/about)** (no sign-in)
 
 [How it works](#how-it-works) · [Run it](#quick-start) · [Results](#does-it-pick-the-right-protocol) · [Release](https://github.com/udiram/ProtocolIQ_RSNA/releases/tag/v0.1.0-rsna-2026)
 
