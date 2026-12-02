@@ -18,7 +18,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 14.6
+   "seconds": 16.2
   },
   {
    "id": "E02",
@@ -35,7 +35,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 15.0
+   "seconds": 16.9
   },
   {
    "id": "E03",
@@ -52,7 +52,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 15.8
+   "seconds": 17.8
   },
   {
    "id": "E04",
@@ -69,7 +69,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast",
    "contrast": "ok",
-   "seconds": 14.7
+   "seconds": 17.8
   },
   {
    "id": "E05",
@@ -86,7 +86,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast multiphase",
    "contrast": "ok",
-   "seconds": 10.4
+   "seconds": 10.7
   },
   {
    "id": "E06",
@@ -103,7 +103,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen with IV contrast multiphase",
    "contrast": "ok",
-   "seconds": 11.6
+   "seconds": 10.9
   },
   {
    "id": "E07",
@@ -120,7 +120,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen without and with IV contrast",
    "contrast": "ok",
-   "seconds": 11.9
+   "seconds": 12.5
   },
   {
    "id": "E08",
@@ -137,7 +137,7 @@
    "protocol_cited": true,
    "acr_exam": "CTU without and with IV contrast",
    "contrast": "ok",
-   "seconds": 10.5
+   "seconds": 11.8
   },
   {
    "id": "E09",
@@ -154,7 +154,7 @@
    "protocol_cited": true,
    "acr_exam": "CT abdomen and pelvis without IV contrast",
    "contrast": "not_needed",
-   "seconds": 9.2
+   "seconds": 10.1
   },
   {
    "id": "E10",
@@ -171,7 +171,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA abdomen and pelvis without and with IV contrast",
    "contrast": "high_risk",
-   "seconds": 11.0
+   "seconds": 11.2
   },
   {
    "id": "E11",
@@ -188,7 +188,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA pulmonary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 10.5
+   "seconds": 10.7
   },
   {
    "id": "E12",
@@ -205,7 +205,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA pulmonary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 11.5
+   "seconds": 11.1
   },
   {
    "id": "E13",
@@ -222,7 +222,7 @@
    "protocol_cited": true,
    "acr_exam": "CT chest without IV contrast high-resolution",
    "contrast": "not_needed",
-   "seconds": 10.4
+   "seconds": 11.1
   },
   {
    "id": "E14",
@@ -239,7 +239,7 @@
    "protocol_cited": true,
    "acr_exam": "CT chest without IV contrast screening",
    "contrast": "not_needed",
-   "seconds": 13.5
+   "seconds": 12.8
   },
   {
    "id": "E15",
@@ -256,7 +256,7 @@
    "protocol_cited": true,
    "acr_exam": "CT head without IV contrast",
    "contrast": "not_needed",
-   "seconds": 8.4
+   "seconds": 8.2
   },
   {
    "id": "E16",
@@ -273,7 +273,7 @@
    "protocol_cited": true,
    "acr_exam": "CT cervical spine without IV contrast",
    "contrast": "not_needed",
-   "seconds": 9.7
+   "seconds": 10.1
   },
   {
    "id": "E17",
@@ -290,7 +290,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA head with IV contrast",
    "contrast": "ok",
-   "seconds": 10.4
+   "seconds": 10.8
   },
   {
    "id": "E18",
@@ -307,7 +307,7 @@
    "protocol_cited": true,
    "acr_exam": "CT neck with IV contrast",
    "contrast": "precautions",
-   "seconds": 9.9
+   "seconds": 11.0
   },
   {
    "id": "E19",
@@ -324,7 +324,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA coronary arteries with IV contrast",
    "contrast": "ok",
-   "seconds": 8.6
+   "seconds": 8.7
   },
   {
    "id": "E20",
@@ -342,7 +342,7 @@
    "protocol_cited": true,
    "acr_exam": "CTA chest abdomen pelvis with IV contrast",
    "contrast": "ok",
-   "seconds": 11.1
+   "seconds": 11.4
   }
  ]
 }

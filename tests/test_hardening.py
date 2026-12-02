@@ -692,9 +692,12 @@ def test_the_card_does_not_name_one_scenario_when_the_order_fits_several(cds_app
     """ "Suspected pulmonary embolism" does not say the pretest probability: the card must not say "high"."""
     client, _cds, _server = cds_app
     (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT chest with IV contrast", "Suspected pulmonary embolism. Not pregnant.")).json()["cards"]
-    text = card["extension"]["protocoliq"]["summary"] + card["detail"]
-    assert "High pretest" not in text and "Pregnant" not in text and "Likely ACR scenario" not in text and "suggestions" not in card
-    assert "depending on the exact scenario" in text and "Suspected Pulmonary Embolism" in text
+    summary, detail = card["extension"]["protocoliq"]["summary"], card["detail"]
+    assert "High pretest" not in summary and "Pregnant" not in summary + detail and "Likely ACR scenario" not in detail and "suggestions" not in card
+    assert "depending on the exact scenario" in summary and "Suspected Pulmonary Embolism" in summary
+    # the scenarios are listed as possibilities, under a line that says the order does not settle it
+    stated, _, possible = detail.partition("**The order does not say which of these applies:**")
+    assert "High pretest" not in stated and "High pretest" in possible and "Low or intermediate pretest" in possible
     (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT chest with IV contrast", "Suspected pulmonary embolism, high pretest probability")).json()["cards"]
     assert "High pretest probability" in card["detail"] and card["suggestions"][0]["label"] == "Change to CTA pulmonary arteries with IV contrast"
     (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook("CT unspecified exam", "pain")).json()["cards"]
@@ -724,3 +727,56 @@ def test_one_lab_selector_for_summary_trend_and_rules_and_same_time_conflicts_ar
         assert series["creatinine"][-1] == {"date": "2026-11-11", "value": 3.5, "conflict": True}  # the trend's last point is the summary's value
         assert series["egfr"][-1] == {"date": "2026-11-11", "value": 28.0, "conflict": True}
         assert [p["value"] for p in series["creatinine"]] == [5.65, 2.04, 3.5] and series["creatinine"][0]["conflict"] is False
+
+
+@pytest.mark.corpus
+@pytest.mark.parametrize(
+    "exam, reason, pinned, change",
+    [
+        # hematuria: gross or microscopic decides the rating (CTU 8/9 against 2/9), so it must be stated
+        ("CT abdomen pelvis with IV contrast", "Painless hematuria. No history of trauma.", None, None),
+        ("CT abdomen pelvis with IV contrast", "Hematuria, smoker", None, None),
+        ("CT abdomen pelvis with IV contrast", "Microscopic hematuria on urinalysis", None, None),  # risk factors unknown
+        ("CT abdomen pelvis with IV contrast", "Painless gross hematuria. Smoker.", "Gross hematuria", "CTU without and with IV contrast"),
+        ("CT urography", "Gross hematuria, clots in the urine", "Gross hematuria", "CTU without and with IV contrast"),
+        # appendicitis: fever and leukocytosis are part of the scenario, not implied by the word "appendicitis"
+        ("CT abdomen and pelvis without IV contrast", "RLQ pain, suspected appendicitis", None, None),
+        ("CT abdomen and pelvis without IV contrast", "Right lower quadrant pain, fever, leukocytosis. Suspected appendicitis.",
+         "fever, leukocytosis", "CT abdomen and pelvis with IV contrast"),
+        # pulmonary embolism: the pretest probability
+        ("CT chest with IV contrast", "Suspected pulmonary embolism", None, None),
+        ("CT chest with IV contrast", "Suspected pulmonary embolism, high pretest probability", "High pretest probability", "CTA pulmonary arteries with IV contrast"),
+        # headache: a thunderclap description pins its scenario; "severe headache" alone does not
+        ("CT head without IV contrast", "Severe headache for three days", None, None),
+        ("CT head without IV contrast", "Sudden severe headache, worst of life, reached maximum within a minute. Onset 2 hours ago.", "Sudden onset severe headache", None),
+    ],
+)
+def test_a_scenario_s_qualifier_is_never_asserted_unless_the_order_states_it(cds_app, exam, reason, pinned, change):
+    """Unknown gross/micro, fever/leukocytosis or pretest probability: no scenario is named as the likely one and
+    no exam change is offered. Stated: the scenario is named, and a change is offered when ACR supports one."""
+    client, cds, _server = cds_app
+    patient = PatientSummary(patient_id="p", name="T", birth_date=dt.date(1962, 1, 1), egfr=LabValue(value=90, date=dt.date.today()))
+    a = cds.quick_assessment(ImagingOrder(order_id="o", patient_id="p", text=exam, reason=reason), patient)
+    (card,) = client.post("/cds-services/protocoliq-order-select", json=_hook(exam, reason, age=60)).json()["cards"]
+    stated, _, _possible = card["detail"].partition("**The order does not say which of these applies:**")
+    offered = [s["label"] for s in card.get("suggestions", [])]
+    if pinned is None:
+        assert len(a["near"]) > 1 and "Likely ACR scenario" not in card["detail"] and offered == []
+        assert "Consider" not in card["extension"]["protocoliq"]["summary"]
+        for qualifier in ("Gross hematuria", "fever, leukocytosis", "High pretest", "Sudden onset severe"):
+            assert qualifier not in stated and qualifier not in card["extension"]["protocoliq"]["summary"]
+    else:
+        assert len(a["near"]) == 1 and f"**Likely ACR scenario:** {a['variant'].topic}" in card["detail"] and pinned in card["detail"]
+        assert offered == ([f"Change to {change}"] if change else [])
+
+
+@pytest.mark.corpus
+def test_uncertainty_is_stated_with_the_rating_when_every_scenario_in_play_agrees(cds_app):
+    """A penetrating injury with hematuria fits two scenarios that rate the ordered exam the same: the card says
+    the rating and that two scenarios fit, and names neither."""
+    client, _cds, _server = cds_app
+    (card,) = client.post("/cds-services/protocoliq-order-select",
+                          json=_hook("CT abdomen pelvis with IV contrast", "Hematuria after a stab wound to the flank, penetrating trauma")).json()["cards"]
+    summary = card["extension"]["protocoliq"]["summary"]
+    assert "7/9 (usually appropriate) in each of the 2 scenarios this wording fits" in summary
+    assert "Penetrating Trauma-Abdomen and Pelvis" in card["detail"] and "Likely ACR scenario" not in card["detail"] and "suggestions" not in card

@@ -13,6 +13,7 @@ from protocoliq.kb.uw_manual import UwProtocol, load_protocols
 _STOP = {"the", "and", "or", "of", "with", "without", "for", "to", "in", "a", "an", "on", "is", "by", "ct", "adult"}
 _SYN = {  # expand common order shorthand
     "abd": "abdomen", "abdominal": "abdomen",
+    "microscopic": "microscopic microhematuria", "microhematuria": "microhematuria microscopic hematuria",
     "rlq": "right lower quadrant", "llq": "left lower quadrant", "ruq": "right upper quadrant", "luq": "left upper quadrant",
     "kub": "kidneys bladder", "cap": "chest abdomen pelvis",
     "sbo": "small bowel obstruction", "sah": "subarachnoid hemorrhage", "tia": "transient ischemic attack stroke", "w": "with", "wo": "without", "iv": "intravenous",

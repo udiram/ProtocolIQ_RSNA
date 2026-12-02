@@ -40,7 +40,7 @@ from protocoliq.engine.contrast_rules import (
 )
 from protocoliq.fhir.patient_summary import CREATININE_LOINC, EGFR_LOINC, build_patient_summary, order_from_fhir
 from protocoliq.kb.acr import AcrProcedure, AcrVariant
-from protocoliq.kb.search import exam_words, search_acr_scored, tokenize
+from protocoliq.kb.search import _acr_index, _applies, exam_words, search_acr_scored, tokenize
 from protocoliq.models import ImagingOrder, PatientSummary, age_years
 
 router = APIRouter()
@@ -283,6 +283,46 @@ def match_scenarios(order: ImagingOrder, patient: PatientSummary) -> tuple[list[
     return (found[:6], None) if found else ([], "no_match")
 
 
+def _stem(word: str) -> str:
+    """'reached' and 'reaches', 'hours' and 'hour' are the same word for this purpose."""
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            return word[: -len(suffix)]
+    return word
+
+
+def _content(text: str) -> set[str]:
+    return {_stem(w) for w in set(tokenize(text)) - _GENERIC}
+
+
+STATED = 0.5  # share of a scenario's distinguishing facts the order must state before a sibling is set aside
+
+
+def scenarios_in_play(top: AcrVariant, order: ImagingOrder, patient: PatientSummary) -> list[AcrVariant]:
+    """The other scenarios of the same ACR topic that this order does not let us set aside.
+
+    A topic's scenarios differ by a qualifier: gross or microscopic hematuria, with or without fever and
+    leukocytosis, high or low pretest probability. Search picks whichever shares most words with the order, and
+    that scenario's qualifier is then asserted even when the order never stated it ("painless hematuria" became
+    "gross hematuria"). So a sibling is set aside only when the order states at least half of what the chosen
+    scenario says and that sibling does not. Otherwise both stay in play: the card names neither as "the"
+    scenario, reports the rating across all of them, and offers a change only if they all agree on it."""
+    reason = affirmed(order.reason)
+    said = " ".join([reason, order.text, *(c.display for c in patient.conditions)])
+    stated = _content(reason)
+    mine = _content(top.text) - _content(top.topic)  # the topic's own words are shared by every scenario in it
+    out = []
+    for v in _acr_index()[0]:
+        if v.topic_id != top.topic_id or v.id == top.id or not _applies(v.text, False):
+            continue
+        if not (_anatomy_fits(order.text, v) and _context_fits(v, said)):
+            continue
+        apart = mine - _content(v.text)  # what the chosen scenario asserts and this sibling does not
+        if not apart or len(apart & stated) < max(1.0, STATED * len(apart)):
+            out.append(v)
+    return out
+
+
 def quick_assessment(order: ImagingOrder, patient: PatientSummary) -> dict:
     """The answer the hook gives in a fraction of a second: rating tables and contrast rules, no model.
 
@@ -304,10 +344,12 @@ def quick_assessment(order: ImagingOrder, patient: PatientSummary) -> dict:
         ct_rows = [r for r in variant.procedures if is_ct(r.procedure)]
         best = max((r for r in ct_rows if r.rating is not None), key=lambda r: r.rating or 0, default=None)
         near = [v for v, score in found if score >= NEAR_TIE * found[0][1]]
+        # ... and the scenarios of the same topic whose qualifier the order never stated one way or the other
+        near += [v for v in scenarios_in_play(variant, order, patient) if v.id not in {x.id for x in near}]
         rated = [r.rating for r in (_ordered_row(order.text, v) for v in near) if r and r.rating is not None]
         top = ordered.rating if ordered and ordered.rating is not None else None
         # the close scenarios rate the ordered exam differently (or only some of them rate it): no single rating
-        if rated and (len(set(rated)) > 1 or top is None):
+        if rated and (len(set(rated)) > 1 or top is None or len(rated) < len(near)):
             spread = (min(rated), max(rated))
         # a change is only worth one click when every close scenario also calls that exam usually appropriate
         agree = bool(best) and all(
@@ -385,7 +427,7 @@ def _cards(body: dict, base_url: str, persist: bool = False) -> list[dict]:
         topics = "; ".join(dict.fromkeys(x.topic for x in a["near"]))
         if v and spread:  # close scenarios disagree: say so, advise nothing
             lo, hi = spread
-            summary_line = ((f"ACR rates this exam {lo}/9 to {hi}/9" if lo != hi else f"ACR rates this exam {lo}/9 in some scenarios and not in others,")
+            summary_line = ((f"ACR rates this exam {lo}/9 to {hi}/9" if lo != hi else f"ACR rates this exam {lo}/9 in some of the scenarios this wording fits and not in others,")
                             + f" depending on the exact scenario ({topics}). The full proposal picks the scenario.")
         elif v and best and not ordered and covered and not several:
             summary_line = f"This order includes {best.procedure}, which ACR rates {best.rating}/9 for this scenario."
@@ -408,6 +450,12 @@ def _cards(body: dict, base_url: str, persist: bool = False) -> list[dict]:
             lines.append(f"**ACR topic:** {topics}. Several scenarios fit this wording, and they rate the exam differently.")
         elif v and several:  # e.g. pulmonary embolism with no pretest probability given: do not claim "high probability"
             lines.append(f"**ACR topic:** {topics}. {len(a['near'])} scenarios fit this wording; the order does not say which applies.")
+        if v and several:  # show what would settle it, as possibilities, never as findings
+            lines.append("**The order does not say which of these applies:**")
+            many_topics = len({x.topic for x in a["near"]}) > 1
+            lines += [f"- {x.topic + ', ' if many_topics else ''}variant {x.number}: {x.text}" for x in a["near"][:4]]
+            if len(a["near"]) > 4:
+                lines.append(f"- and {len(a['near']) - 4} more")
         elif v:
             lines.append(f"**Likely ACR scenario:** {v.topic}, variant {v.number}: {v.text}")
         if contrast.decision == "high_risk":

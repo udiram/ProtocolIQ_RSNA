@@ -142,9 +142,12 @@ CDS Hooks sandbox) can call it:
   plugin. When a better-rated exam needs contrast the order did not, the card checks the patient against that exam too.
 - **It abstains rather than guesses.** No rating is given for patients under 18 (only adult ACR tables are loaded), for
   an exam that names no body region, for an indication too general to match, or when no ACR topic is about the
-  indication. Negated context ("not pregnant", "no history of trauma") is ignored, and a one-click change is offered only
-  when every scenario that fits agrees. Anything the EHR did not send, or sent unreadable, is listed on the card instead
-  of being read as "none on record".
+  indication. Negated context ("not pregnant", "no history of trauma") is ignored. Anything the EHR did not send, or
+  sent unreadable, is listed on the card instead of being read as "none on record".
+- **It does not assume what the order never said.** A topic's other ACR scenarios stay in play unless the order states
+  at least half of what sets the chosen one apart (gross vs microscopic hematuria, fever and leukocytosis for
+  appendicitis, PE pretest probability). While several remain, the card names none of them, gives the rating across all
+  of them (one number if they agree, a range if not), lists them as possibilities and offers no exam change.
 - **Read-only by default.** `order-select` never writes. `order-sign` adds an order to the worklist only when the caller
   sends `Authorization: Bearer <CDS_INGEST_TOKEN>`; with the variable unset, nothing from outside can add orders.
 - CORS preflights are answered for browser clients, and the hook only calls back to public FHIR servers.
