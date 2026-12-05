@@ -1,0 +1,1 @@
+CI skips the 22 @pytest.mark.corpus tests (no corpus/). Any change under protocoliq/ that touches rules, scoring or abstention must paste `uv run pytest -m corpus -q` output from a machine with corpus/ into the PR.

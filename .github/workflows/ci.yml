@@ -21,6 +21,8 @@ jobs:
       - run: uv run ruff check .
       # Tests that read the licensed source documents skip themselves here (corpus/ is not in the repository).
       - run: uv run pytest -q
+      - name: No duplicate large blobs
+        run: git ls-tree -r -l HEAD | awk '$4>1000000{print $3}' | sort | uniq -d | grep . && { echo "duplicate blob over 1 MB"; exit 1; } || true
 
   web:
     name: Web · lint and build
